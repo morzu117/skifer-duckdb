@@ -1,0 +1,153 @@
+from uuid import UUID
+
+import duckdb
+import pytest
+from skifer.core.capability_matrix import capability
+from skifer.core.connector import (
+    CatalogContract,
+    ColumnInfo,
+    ExecutionContract,
+    ExecutionResult,
+    PublicationContract,
+)
+from skifer.core.ir import parse_to_ir
+from skifer.core.schema_loader import parse_schema
+from skifer.core.sql_compiler import SqlCompilationError
+
+from skifer_duckdb import DuckDBConnector
+
+
+@pytest.fixture
+def connector():
+    with DuckDBConnector() as connector:
+        yield connector
+
+
+def test_contracts_and_metadata(connector):
+    for contract in (ExecutionContract, CatalogContract, PublicationContract):
+        assert isinstance(connector, contract)
+    result = connector.execute_sql_with_metadata("SELECT 42 AS answer")
+    assert isinstance(result, ExecutionResult)
+    assert isinstance(result.dataframe, duckdb.DuckDBPyRelation)
+    assert result.dataframe.columns == ["answer"]
+    assert result.dataframe.fetchall() == [(42,)]
+    assert UUID(result.statement_id).version == 4
+    assert result.metadata == {"dialect": "duckdb"}
+    assert connector.execute_sql_with_metadata("SELECT 1").statement_id != result.statement_id
+    assert connector.execute_sql("SELECT 2").fetchall() == [(2,)]
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("orders", "main.orders"), ("sales.orders", "sales.orders"),
+    ("memory.sales.orders", "memory.sales.orders"),
+])
+def test_resolve(connector, name, expected):
+    assert connector.resolve_fqn(name) == expected
+
+
+@pytest.mark.parametrize("name", ["a.b.c.d", 'a."b"', "`orders`", "a'b", "", "a..b"])
+def test_invalid_names(connector, name):
+    for operation in (connector.resolve_fqn, connector.table_exists, connector.columns):
+        with pytest.raises(ValueError):
+            operation(name)
+    with pytest.raises(ValueError):
+        connector.write_table(name, "SELECT 1", "overwrite")
+    with pytest.raises(ValueError):
+        connector.create_or_replace_view(name, "SELECT 1")
+
+
+def test_catalog_and_quoted_identifiers(connector):
+    connector.execute_sql('CREATE TABLE "odd table" (id INTEGER NOT NULL, "select" VARCHAR)')
+    assert connector.table_exists("odd table")
+    assert connector.table_exists("memory.main.odd table")
+    assert connector.columns("odd table") == [
+        ColumnInfo("id", "INTEGER", False), ColumnInfo("select", "VARCHAR", True),
+    ]
+    assert not connector.table_exists("missing")
+    assert connector.columns("missing") == []
+    connector.write_table("select", "SELECT 1 AS id", "overwrite")
+    connector.write_table("select", "SELECT 2", "append")
+    assert connector.execute_sql('SELECT * FROM "select" ORDER BY id').fetchall() == [(1,), (2,)]
+
+
+def test_default_schema_and_connection_lifecycle(tmp_path):
+    path = str(tmp_path / "data.duckdb")
+    with DuckDBConnector(path, default_schema="sales") as writer:
+        writer.execute_sql("CREATE SCHEMA sales")
+        writer.write_table("orders", "SELECT 1 AS id", "overwrite")
+        assert writer.resolve_fqn("orders") == "sales.orders"
+        assert writer.table_exists("orders")
+    with pytest.raises(duckdb.ConnectionException):
+        writer.execute_sql("SELECT 1")
+    with DuckDBConnector(path, default_schema="sales", read_only=True) as reader:
+        assert reader.execute_sql("SELECT * FROM sales.orders").fetchall() == [(1,)]
+        with pytest.raises(duckdb.InvalidInputException):
+            reader.write_table("orders", "SELECT 2 AS id", "overwrite")
+    with pytest.raises(ValueError):
+        DuckDBConnector(default_schema="a.b")
+
+
+def test_writes_and_views(connector):
+    connector.write_table("orders", "SELECT 1 AS id", "overwrite")
+    connector.write_table("orders", "SELECT 2", "append")
+    assert connector.execute_sql("SELECT * FROM orders ORDER BY id").fetchall() == [(1,), (2,)]
+    connector.write_table("orders", "SELECT 3 AS id", "overwrite")
+    connector.create_or_replace_view("summary", "SELECT * FROM orders")
+    assert connector.execute_sql("SELECT * FROM summary").fetchall() == [(3,)]
+    connector.create_or_replace_view("summary", "SELECT id + 1 AS id FROM orders")
+    assert connector.execute_sql("SELECT * FROM summary").fetchall() == [(4,)]
+    assert connector.table_exists("summary")
+
+
+def test_mode_refused_before_any_execution(connector, monkeypatch):
+    class NeverExecute:
+        def __getattr__(self, name):
+            pytest.fail(f"Unexpected connection access: {name}")
+    with monkeypatch.context() as patch:
+        patch.setattr(connector, "connection", NeverExecute())
+        with pytest.raises(ValueError, match="Unsupported write mode"):
+            connector.write_table("orders", "SELECT 1", "upsert")
+
+
+def test_append_missing_is_explicit_and_recovers(connector):
+    with pytest.raises(ValueError, match="does not exist"):
+        connector.write_table("missing", "SELECT 1", "append")
+    assert not connector.table_exists("missing")
+    connector.write_table("missing", "SELECT 1", "overwrite")
+
+
+@pytest.mark.parametrize("mode", ["overwrite", "append", "view"])
+def test_failed_write_rolls_back(connector, mode):
+    connector.write_table("orders", "SELECT 1 AS id", "overwrite")
+    with pytest.raises(duckdb.Error):
+        if mode == "view":
+            connector.create_or_replace_view("summary", "SELECT missing FROM orders")
+        else:
+            connector.write_table("orders", "SELECT missing FROM orders", mode)
+    assert connector.execute_sql("SELECT * FROM orders").fetchall() == [(1,)]
+    # A subsequent transaction succeeds only if the failed one was rolled back.
+    connector.write_table("orders", "SELECT 2", "append")
+    assert connector.execute_sql("SELECT count(*) FROM orders").fetchall() == [(2,)]
+
+
+def test_compile_execute_publish_and_core_capabilities(connector):
+    connector.write_table("orders", "SELECT 'fr' AS country", "overwrite")
+    parsed = parse_to_ir(parse_schema('''
+        tables: [{name: orders, alias: ord}]
+        select_final: [[country, country, [upper]]]
+    '''))
+    assert '"main"."orders"' in connector.compile(parsed)
+    assert connector.report(parsed) == {"op:upper": capability("duckdb", "op:upper")}
+    assert connector.execute_schema(parsed).dataframe.fetchall() == [("FR",)]
+    connector.publish_schema(parsed, "result", "overwrite")
+    assert connector.execute_sql("SELECT * FROM result").fetchall() == [("FR",)]
+    assert connector.capability("op:expr") is capability("duckdb", "op:expr")
+    assert connector.capability("op:expr").kind == "refused"
+    with pytest.raises(KeyError):
+        connector.capability("op:unknown")
+    refused = parse_to_ir(parse_schema('''
+        tables: [{name: orders, alias: ord}]
+        select_final: [[country, country, ['expr:upper(country)']]]
+    '''))
+    with pytest.raises(SqlCompilationError, match="op:expr"):
+        connector.compile(refused)
