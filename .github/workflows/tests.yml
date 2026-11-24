@@ -24,7 +24,13 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install
-        run: pip install -e ".[dev]"
+        run: |
+          # TODO(release 4.2): switch back to PyPI once Skifer 4.2 is published.
+          # The checkout still declares 4.1.0; install dependencies explicitly before
+          # bypassing only the connector's metadata floor for this source-based CI.
+          pip install "skifer[dialects] @ git+https://github.com/morzu117/skifer@main" "duckdb>=1.5.6,<2" "pytest>=7.0" "ruff>=0.1.0"
+          pip install --no-deps -e ".[dev]"
+          # pip install "skifer[dialects]>=4.2.0" -e ".[dev]"
       - name: Lint
         run: ruff check src/ tests/
       - name: Test

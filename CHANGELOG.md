@@ -6,5 +6,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- DuckDB dependency bounded to `>=1.5.6,<2`: executed parity detects DuckDB 2.0.1 rounding 2.675 to 2.67 instead of the Spark/1.5.6 reference 2.68.
+- Plan 46.4: semantic_engine delegates to the core DuckDB semantic runtime; 23 two-way parity cases replay a frozen Spark DataFrame reference without Spark, plus portable example 26.
+- Reference regeneration script, fixture provenance, installation/usage documentation and temporary source-based core installation in CI pending release 4.2.
 - Plan 46.4: DuckDBConnector implements the core execution, catalog and publication contracts; native relations, transactional writes and core-owned compilation/capabilities.
 - Repository skeleton: MIT license, package layout, CI, CODEOWNERS.

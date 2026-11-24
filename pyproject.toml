@@ -16,8 +16,8 @@ requires-python = ">=3.10"
 # When skifer-core is published as its own distribution, this line becomes
 # "skifer-core>=X" and nothing else in this package changes.
 dependencies = [
-    "skifer>=4.1.0",
-    "duckdb>=1.0",
+    "skifer[dialects]>=4.2.0",
+    "duckdb>=1.5.6,<2",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
