@@ -1,6 +1,6 @@
 """One DuckDB connection implementing Skifer's three narrow SQL contracts."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from uuid import uuid4
 
 import duckdb
@@ -24,7 +24,9 @@ def _quote_fqn(name: str) -> str:
 
 
 class DuckDBConnector:
-    """A connection owned by the caller; close it explicitly or use ``with``.
+    """Own a new connection, or borrow one supplied by the caller.
+
+    ``close()`` and ``with`` close only connections created by this connector.
 
     Query results are native lazy DuckDB relations, valid while this connection
     remains open. Raw SQL is executed as supplied; pipeline capabilities are
@@ -33,14 +35,23 @@ class DuckDBConnector:
 
     capabilities = ConnectorCapabilities("duckdb", {"overwrite", "append"})
 
-    def __init__(self, path=":memory:", *, default_schema="main", read_only=False):
+    def __init__(self, path=":memory:", *, connection=None, default_schema="main", read_only=False):
+        if connection is not None:
+            if not isinstance(connection, duckdb.DuckDBPyConnection):
+                raise ValueError("connection must be a duckdb.DuckDBPyConnection")
+            if path != ":memory:" or read_only:
+                raise ValueError("With connection=, leave path=':memory:' and read_only=False")
         if len(_parts(default_schema)) != 1:
             raise ValueError("default_schema must be one unquoted identifier")
         self.default_schema = default_schema
-        self.connection = duckdb.connect(path, read_only=read_only)
+        self._owns_connection = connection is None
+        self.connection = connection if connection is not None else duckdb.connect(
+            path, read_only=read_only,
+        )
 
     def close(self):
-        self.connection.close()
+        if self._owns_connection:
+            self.connection.close()
 
     def __enter__(self):
         return self
@@ -73,30 +84,53 @@ class DuckDBConnector:
     def table_exists(self, fqn: str) -> bool:
         return self.connection.execute(
             "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
-            "WHERE table_catalog = ? AND table_schema = ? AND table_name = ?)",
+            "WHERE lower(table_catalog) = lower(?) AND lower(table_schema) = lower(?) "
+            "AND lower(table_name) = lower(?))",
             self._catalog_parts(fqn),
         ).fetchone()[0]
 
     def columns(self, fqn: str) -> list[ColumnInfo]:
         rows = self.connection.execute(
             "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
-            "WHERE table_catalog = ? AND table_schema = ? AND table_name = ? "
+            "WHERE lower(table_catalog) = lower(?) AND lower(table_schema) = lower(?) "
+            "AND lower(table_name) = lower(?) "
             "ORDER BY ordinal_position",
             self._catalog_parts(fqn),
         ).fetchall()
+        if not rows:
+            raise LookupError(f"Relation {self.resolve_fqn(fqn)!r} does not exist")
         return [ColumnInfo(name, dtype, nullable == "YES") for name, dtype, nullable in rows]
 
     @contextmanager
     def _transaction(self):
+        # A nested BEGIN aborts DuckDB's active transaction. Probe its ID instead:
+        # autocommit uses a fresh ID per statement; an explicit transaction keeps it.
+        first = self.connection.execute("SELECT current_transaction_id()").fetchone()[0]
+        second = self.connection.execute("SELECT current_transaction_id()").fetchone()[0]
+        if first == second:
+            # The caller owns the active transaction, including failure recovery.
+            yield
+            return
         self.connection.execute("BEGIN")
         try:
             yield
             self.connection.execute("COMMIT")
         except BaseException:
-            self.connection.execute("ROLLBACK")
+            # Preserve the original write/commit failure even if rollback fails.
+            with suppress(BaseException):
+                self.connection.execute("ROLLBACK")
             raise
 
+    def _validate_select(self, select_sql):
+        try:
+            statements = self.connection.extract_statements(select_sql)
+        except duckdb.Error as exc:
+            raise ValueError("Provide exactly one valid SELECT statement") from exc
+        if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
+            raise ValueError("Provide exactly one SELECT statement; no additional statements")
+
     def create_or_replace_view(self, fqn: str, select_sql: str) -> None:
+        self._validate_select(select_sql)
         target = _quote_fqn(self.resolve_fqn(fqn))
         with self._transaction():
             self.connection.execute(f"CREATE OR REPLACE VIEW {target} AS {select_sql}")
@@ -104,14 +138,48 @@ class DuckDBConnector:
     def write_table(self, fqn: str, select_sql: str, mode: WriteMode) -> None:
         if mode not in self.capabilities.writes:
             raise ValueError(f"Unsupported write mode {mode!r}; expected {self.capabilities.writes}")
+        self._validate_select(select_sql)
         target = _quote_fqn(self.resolve_fqn(fqn))
+        if mode == "append":
+            table = self.connection.execute(
+                "SELECT table_type FROM information_schema.tables "
+                "WHERE lower(table_catalog) = lower(?) AND lower(table_schema) = lower(?) "
+                "AND lower(table_name) = lower(?)",
+                self._catalog_parts(fqn),
+            ).fetchone()
+            if table is None:
+                raise ValueError(f"Cannot append: table {fqn!r} does not exist; create it first")
+            if table[0] != "BASE TABLE":
+                raise ValueError(f"Cannot append to {fqn!r}: use a base table, not a view")
+            source = self.connection.sql(select_sql)
+            names = [name.lower() for name in source.columns]
+            duplicates = sorted({name for name in names if names.count(name) > 1})
+            if duplicates:
+                raise ValueError(f"Duplicate SELECT columns: {duplicates}; use unique aliases")
+            columns = self.columns(fqn)
+            target_names = {column.name.lower() for column in columns}
+            missing = sorted(target_names - set(names))
+            extra = sorted(set(names) - target_names)
+            if missing or extra:
+                raise ValueError(
+                    f"Append columns must match table {fqn!r}: missing {missing}, extra {extra}; "
+                    "select exactly the table columns"
+                )
+            source_types = dict(zip(names, map(str, source.types), strict=True))
+            for column in columns:
+                source_type = source_types[column.name.lower()]
+                if column.type != source_type:
+                    raise ValueError(
+                        f"Column {column.name!r}: table type {column.type}, "
+                        f"SELECT type {source_type}; cast explicitement dans le SELECT"
+                    )
+            ordered = ", ".join('"' + column.name.replace('"', '""') + '"' for column in columns)
+            # DuckDB renders the parsed SELECT without a trailing statement delimiter.
+            statement = f"INSERT INTO {target} ({ordered}) SELECT {ordered} FROM ({source.sql_query()})"
+        else:
+            statement = f"CREATE OR REPLACE TABLE {target} AS {select_sql}"
         with self._transaction():
-            if mode == "append":
-                if not self.table_exists(fqn):
-                    raise ValueError(f"Cannot append: table {fqn!r} does not exist")
-                self.connection.execute(f"INSERT INTO {target} {select_sql}")
-            else:
-                self.connection.execute(f"CREATE OR REPLACE TABLE {target} AS {select_sql}")
+            self.connection.execute(statement)
 
     def capability(self, key):
         return capability("duckdb", key)

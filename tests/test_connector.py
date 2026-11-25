@@ -64,9 +64,10 @@ def test_catalog_and_quoted_identifiers(connector):
         ColumnInfo("id", "INTEGER", False), ColumnInfo("select", "VARCHAR", True),
     ]
     assert not connector.table_exists("missing")
-    assert connector.columns("missing") == []
+    with pytest.raises(LookupError, match="main.missing"):
+        connector.columns("missing")
     connector.write_table("select", "SELECT 1 AS id", "overwrite")
-    connector.write_table("select", "SELECT 2", "append")
+    connector.write_table("select", "SELECT 2 AS id", "append")
     assert connector.execute_sql('SELECT * FROM "select" ORDER BY id').fetchall() == [(1,), (2,)]
 
 
@@ -89,7 +90,7 @@ def test_default_schema_and_connection_lifecycle(tmp_path):
 
 def test_writes_and_views(connector):
     connector.write_table("orders", "SELECT 1 AS id", "overwrite")
-    connector.write_table("orders", "SELECT 2", "append")
+    connector.write_table("orders", "SELECT 2 AS id", "append")
     assert connector.execute_sql("SELECT * FROM orders ORDER BY id").fetchall() == [(1,), (2,)]
     connector.write_table("orders", "SELECT 3 AS id", "overwrite")
     connector.create_or_replace_view("summary", "SELECT * FROM orders")
@@ -116,18 +117,141 @@ def test_append_missing_is_explicit_and_recovers(connector):
     connector.write_table("missing", "SELECT 1", "overwrite")
 
 
-@pytest.mark.parametrize("mode", ["overwrite", "append", "view"])
-def test_failed_write_rolls_back(connector, mode):
-    connector.write_table("orders", "SELECT 1 AS id", "overwrite")
-    with pytest.raises(duckdb.Error):
-        if mode == "view":
-            connector.create_or_replace_view("summary", "SELECT missing FROM orders")
-        else:
-            connector.write_table("orders", "SELECT missing FROM orders", mode)
+def test_failed_write_rolls_back(connector):
+    connector.execute_sql("CREATE TABLE orders (id INTEGER PRIMARY KEY)")
+    connector.write_table("orders", "SELECT 1 AS id", "append")
+    with pytest.raises(duckdb.ConstraintException):
+        connector.write_table("orders", "SELECT * FROM (VALUES (2), (3), (1)) AS t(id)", "append")
     assert connector.execute_sql("SELECT * FROM orders").fetchall() == [(1,)]
-    # A subsequent transaction succeeds only if the failed one was rolled back.
-    connector.write_table("orders", "SELECT 2", "append")
-    assert connector.execute_sql("SELECT count(*) FROM orders").fetchall() == [(2,)]
+    connector.write_table("orders", "SELECT 2 AS id", "append")
+    assert connector.execute_sql("SELECT * FROM orders ORDER BY id").fetchall() == [(1,), (2,)]
+
+
+@pytest.mark.parametrize("operation", ["overwrite", "append", "view"])
+@pytest.mark.parametrize("sql", ["SELECT 1; DROP TABLE x", "SELECT 1; COMMIT", "DROP TABLE x", ""])
+def test_single_select_required(connector, operation, sql):
+    connector.write_table("x", "SELECT 42 AS id", "overwrite")
+    with pytest.raises(ValueError, match="exactly one SELECT"):
+        if operation == "view":
+            connector.create_or_replace_view("v", sql)
+        else:
+            connector.write_table("x", sql, operation)
+    assert connector.execute_sql("SELECT * FROM x").fetchall() == [(42,)]
+    assert not connector.table_exists("v")
+
+
+def test_trailing_semicolon(connector):
+    connector.write_table("orders", "SELECT 1 AS id;", "overwrite")
+    connector.write_table("orders", "SELECT 2 AS id; -- trailing comment", "append")
+    connector.create_or_replace_view("v", "SELECT * FROM orders;")
+    assert connector.execute_sql("SELECT * FROM v ORDER BY id").fetchall() == [(1,), (2,)]
+
+
+def test_append_by_name_and_case_insensitive_catalog(connector):
+    connector.write_table("orders", "SELECT 1 AS a, 2 AS b", "overwrite")
+    assert connector.table_exists("Orders")
+    assert connector.table_exists("MEMORY.MAIN.ORDERS")
+    assert connector.columns("ORDERS") == [
+        ColumnInfo("a", "INTEGER", True), ColumnInfo("b", "INTEGER", True),
+    ]
+    connector.write_table("Orders", "SELECT 20 AS B, 10 AS A", "append")
+    assert connector.execute_sql("SELECT * FROM orders ORDER BY a").fetchall() == [(1, 2), (10, 20)]
+
+
+@pytest.mark.parametrize("sql,message", [
+    ("SELECT 3 AS a", r"missing \['b'\], extra \[\]"),
+    ("SELECT 3 AS a, 4 AS b, 5 AS c", r"missing \[\], extra \['c'\]"),
+    ("SELECT 3 AS a, 4 AS A", "Duplicate SELECT columns.*a"),
+    ("SELECT 2.7::DOUBLE AS a, 4 AS b", "a.*table type INTEGER.*SELECT type DOUBLE.*cast explicitement"),
+])
+def test_append_schema_refused_before_mutation(connector, monkeypatch, sql, message):
+    connector.write_table("orders", "SELECT 1 AS a, 2 AS b", "overwrite")
+    with monkeypatch.context() as patch:
+        patch.setattr(connector, "_transaction", lambda: pytest.fail("Started a write"))
+        with pytest.raises(ValueError, match=message):
+            connector.write_table("orders", sql, "append")
+    assert connector.execute_sql("SELECT * FROM orders").fetchall() == [(1, 2)]
+
+
+def test_append_to_view_refused(connector):
+    connector.create_or_replace_view("v", "SELECT 1 AS id")
+    with pytest.raises(ValueError, match="base table.*view"):
+        connector.write_table("v", "SELECT 2 AS id", "append")
+    assert connector.execute_sql("SELECT * FROM v").fetchall() == [(1,)]
+
+
+@pytest.mark.parametrize("finish,exists", [("ROLLBACK", False), ("COMMIT", True)])
+@pytest.mark.parametrize("operation", ["overwrite", "append", "view"])
+def test_caller_owns_transaction(connector, finish, exists, operation):
+    connector.execute_sql("BEGIN")
+    if operation == "view":
+        connector.create_or_replace_view("orders", "SELECT 1 AS id")
+    else:
+        if operation == "append":
+            connector.execute_sql("CREATE TABLE orders (id INTEGER)")
+        connector.write_table("orders", "SELECT 1 AS id", operation)
+    connector.execute_sql(finish)
+    assert connector.table_exists("orders") is exists
+
+
+def test_caller_owns_failed_transaction(connector):
+    connector.execute_sql("BEGIN")
+    connector.execute_sql("CREATE TABLE marker (id INTEGER)")
+    with pytest.raises(duckdb.BinderException):
+        connector.write_table("orders", "SELECT missing", "overwrite")
+    # A connector rollback would have removed the caller's earlier table.
+    assert connector.table_exists("marker")
+    connector.execute_sql("ROLLBACK")
+    assert not connector.table_exists("marker")
+
+
+def test_rollback_failure_preserves_original_exception(connector, monkeypatch):
+    original = RuntimeError("original write failure")
+    statements = []
+    connection = connector.connection
+
+    class FailedRollback:
+        def execute(self, sql):
+            statements.append(sql)
+            if sql == "ROLLBACK":
+                raise duckdb.TransactionException("no active transaction")
+            return connection.execute(sql)
+
+    monkeypatch.setattr(connector, "connection", FailedRollback())
+    with pytest.raises(RuntimeError) as exc, connector._transaction():
+        raise original
+    assert exc.value is original
+    assert statements[-2:] == ["BEGIN", "ROLLBACK"]
+
+
+def test_borrowed_connection_stays_open():
+    connection = duckdb.connect()
+    try:
+        with DuckDBConnector(connection=connection) as connector:
+            assert connector.connection is connection
+            connector.close()
+            connector.write_table("orders", "SELECT 1 AS id", "overwrite")
+        assert connection.sql("SELECT * FROM orders").fetchall() == [(1,)]
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("kwargs", [{"path": "other.duckdb"}, {"read_only": True}])
+def test_borrowed_connection_rejects_connection_options(kwargs):
+    connection = duckdb.connect()
+    try:
+        with pytest.raises(ValueError, match="With connection="):
+            DuckDBConnector(connection=connection, **kwargs)
+        assert connection.sql("SELECT 1").fetchall() == [(1,)]
+    finally:
+        connection.close()
+
+
+def test_owned_connection_closed_explicitly():
+    connector = DuckDBConnector()
+    connector.close()
+    with pytest.raises(duckdb.ConnectionException):
+        connector.execute_sql("SELECT 1")
 
 
 def test_compile_execute_publish_and_core_capabilities(connector):

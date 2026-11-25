@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Plan 46.4 review: single-SELECT publications, exact append schemas by name, case-insensitive catalog with explicit missing-relation errors, caller-owned transactions and borrowed connections.
+
 ### Added
 - DuckDB dependency bounded to `>=1.5.6,<2`: executed parity detects DuckDB 2.0.1 rounding 2.675 to 2.67 instead of the Spark/1.5.6 reference 2.68.
 - Plan 46.4: semantic_engine delegates to the core DuckDB semantic runtime; 23 two-way parity cases replay a frozen Spark DataFrame reference without Spark, plus portable example 26.

@@ -3,7 +3,7 @@
 Connecteur [Skifer](https://github.com/morzu117/skifer) pour DuckDB.
 **État : v0.1 — contrats implémentés** (exécution, catalogue, publication).
 
-Le cœur compile le YAML une seule fois et rend le SQL DuckDB. Le connecteur possède une
+Le cœur compile le YAML une seule fois et rend le SQL DuckDB. Le connecteur utilise une
 connexion, exécute ce SQL et renvoie la `DuckDBPyRelation` native, paresseuse : `.fetchall()`,
 `.columns`, ou `.df()` avec les dépendances pandas de DuckDB. Il ne crée aucun DataFrame commun.
 
@@ -62,17 +62,22 @@ with DuckDBConnector() as connector:
     connector.create_or_replace_view("revenue_view", "SELECT * FROM revenue_by_country")
 ```
 
-- `DuckDBConnector(path=":memory:", default_schema="main", read_only=False)` : une instance,
-  une connexion. `close()` ou `with` la ferme ; consommer les relations avant fermeture.
+- `DuckDBConnector(path=":memory:", *, connection=None, default_schema="main", read_only=False)` :
+  une instance, une connexion. `close()` ou `with` ferme une connexion créée par le connecteur ;
+  une connexion fournie reste ouverte et appartient à l’appelant. Avec `connection=`, laisser
+  `path` et `read_only` à leur valeur par défaut. Consommer les relations avant fermeture.
 - `execute_sql(sql)` conserve l'API historique de Board. `execute_sql_with_metadata(sql)`
   renvoie un `ExecutionResult`. Le SQL brut est exécuté tel quel ; les instructions sans résultat
   peuvent renvoyer `None`, comme `connection.sql`.
 - `resolve_fqn("orders")` donne `main.orders`. Deux ou trois parties restent inchangées ; noms
   vides, plus de trois parties, guillemets et backticks sont refusés. `table_exists` et `columns`
-  interrogent le catalogue DuckDB ; une relation absente a une liste de colonnes vide.
-- Les publications de tables et vues sont transactionnelles (`BEGIN` / `COMMIT`, `ROLLBACK` sur
-  exception). `overwrite` remplace ; `append` exige une table existante. Tout autre mode est
-  refusé avant exécution. Créer les schémas nécessaires explicitement.
+  interrogent le catalogue sans distinction de casse ; `columns()` lève `LookupError` avec le
+  FQN résolu si la relation est absente.
+- Les publications exigent exactement un SELECT (un `;` final est accepté). `overwrite` remplace ;
+  `append` exige une table de base existante et les mêmes noms de colonnes (sans distinction de
+  casse, sans doublons) et types exacts. L’insertion suit les noms, dans l’ordre de la table ;
+  convertir explicitement les types dans le SELECT si nécessaire. Tout autre mode est refusé
+  avant exécution. Créer les schémas nécessaires explicitement.
 - `capability(key)` et `report(parsed)` délèguent à la matrice du cœur. `compile(parsed)` rend le
   dialecte DuckDB ; les capacités refusées lèvent `SqlCompilationError`. Les conditions restent
   visibles dans le rapport, sans devenir une promesse générale de parité.
