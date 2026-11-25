@@ -1,5 +1,7 @@
 {
-  "skifer_commit": "eb1a4156061da7ac2402054a02c7f8e7f0495aae",
+  "skifer_commit": "05a7ffc967c0b32c6327098222ab0f1233b15b6b",
+  "duckdb_version": "1.5.6",
+  "pyspark_version": "4.1.1",
   "dataset": {
     "orders": {
       "columns": [
@@ -635,6 +637,14 @@
             "decimal": "4.000000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "amount"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "DECIMAL(12,2)"
       ]
     },
     {
@@ -757,6 +767,14 @@
             "decimal": "22.000000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "amount"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "DECIMAL(12,2)"
       ]
     },
     {
@@ -827,6 +845,14 @@
           },
           "AB-123-X"
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "sku"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "VARCHAR"
       ]
     },
     {
@@ -897,6 +923,14 @@
             "decimal": "8.000000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "note"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "VARCHAR"
       ]
     },
     {
@@ -1259,6 +1293,22 @@
           null,
           null
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "upper_note",
+        "lower_note",
+        "size",
+        "prefix",
+        "middle"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "VARCHAR",
+        "VARCHAR",
+        "BIGINT",
+        "VARCHAR",
+        "VARCHAR"
       ]
     },
     {
@@ -1944,6 +1994,24 @@
             "decimal": "2.680000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "rounded_2",
+        "rounded_0",
+        "absolute",
+        "ceiling",
+        "filled",
+        "coalesced"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "DOUBLE",
+        "DOUBLE",
+        "DECIMAL(12,2)",
+        "DECIMAL(12,0)",
+        "DECIMAL(12,2)",
+        "DECIMAL(12,2)"
       ]
     },
     {
@@ -2215,6 +2283,16 @@
           },
           "7"
         ]
+      ],
+      "duckdb_columns": [
+        "number",
+        "text",
+        "double_amount"
+      ],
+      "duckdb_types": [
+        "DOUBLE",
+        "VARCHAR",
+        "DOUBLE"
       ]
     },
     {
@@ -2436,6 +2514,16 @@
           },
           "EF"
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "prefix",
+        "number"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "VARCHAR",
+        "VARCHAR"
       ]
     },
     {
@@ -2688,6 +2776,18 @@
           },
           null
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "original",
+        "iso_date",
+        "fr_date"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "DATE",
+        "DATE",
+        "DATE"
       ]
     },
     {
@@ -2959,6 +3059,16 @@
             "decimal": "13.000000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "magnitude",
+        "label"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "DECIMAL(12,2)",
+        "VARCHAR"
       ]
     },
     {
@@ -3714,6 +3824,36 @@
             "decimal": "2.675000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "customer_id",
+        "country",
+        "status",
+        "amount",
+        "unit_price",
+        "order_date",
+        "order_date_text",
+        "order_date_fr",
+        "sku",
+        "note",
+        "rounded",
+        "label"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "INTEGER",
+        "VARCHAR",
+        "VARCHAR",
+        "DECIMAL(12,2)",
+        "DOUBLE",
+        "DATE",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR",
+        "DOUBLE",
+        "VARCHAR"
       ]
     },
     {
@@ -3850,6 +3990,26 @@
             "decimal": "110.250000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "country_code",
+        "total",
+        "minimum",
+        "maximum",
+        "nb_orders",
+        "nb_rows",
+        "customers",
+        "distinct_total"
+      ],
+      "duckdb_types": [
+        "VARCHAR",
+        "DECIMAL(38,2)",
+        "DECIMAL(12,2)",
+        "DECIMAL(12,2)",
+        "BIGINT",
+        "BIGINT",
+        "BIGINT",
+        "DECIMAL(38,2)"
       ]
     },
     {
@@ -3890,6 +4050,14 @@
             "decimal": "1.229166667"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "country",
+        "mean"
+      ],
+      "duckdb_types": [
+        "VARCHAR",
+        "DOUBLE"
       ]
     },
     {
@@ -3946,6 +4114,16 @@
             "decimal": "4.076104167"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "country",
+        "stdev",
+        "variance"
+      ],
+      "duckdb_types": [
+        "VARCHAR",
+        "DOUBLE",
+        "DOUBLE"
       ]
     },
     {
@@ -3977,6 +4155,16 @@
           "Italy",
           "Italy"
         ]
+      ],
+      "duckdb_columns": [
+        "country",
+        "first_name",
+        "last_name"
+      ],
+      "duckdb_types": [
+        "VARCHAR",
+        "VARCHAR",
+        "VARCHAR"
       ]
     },
     {
@@ -4017,6 +4205,14 @@
             "decimal": "2.000000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "country",
+        "customers"
+      ],
+      "duckdb_types": [
+        "VARCHAR",
+        "BIGINT"
       ]
     },
     {
@@ -4269,6 +4465,18 @@
           },
           "RETAIL"
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "customer_id",
+        "customer_name",
+        "segment"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "INTEGER",
+        "VARCHAR",
+        "VARCHAR"
       ]
     },
     {
@@ -4575,6 +4783,18 @@
           },
           null
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "customer_id",
+        "customer_name",
+        "segment"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "INTEGER",
+        "VARCHAR",
+        "VARCHAR"
       ]
     },
     {
@@ -4851,6 +5071,18 @@
           null,
           "BUSINESS"
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "customer_id",
+        "customer_name",
+        "segment"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "INTEGER",
+        "VARCHAR",
+        "VARCHAR"
       ]
     },
     {
@@ -5181,6 +5413,18 @@
           },
           null
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "customer_id",
+        "customer_name",
+        "segment"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "INTEGER",
+        "VARCHAR",
+        "VARCHAR"
       ]
     },
     {
@@ -8721,6 +8965,18 @@
           },
           "BUSINESS"
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "customer_id",
+        "customer_name",
+        "segment"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "INTEGER",
+        "VARCHAR",
+        "VARCHAR"
       ]
     },
     {
@@ -8923,6 +9179,14 @@
             "decimal": "9.000000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "customer_id"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "INTEGER"
       ]
     },
     {
@@ -8975,6 +9239,14 @@
             "decimal": "21.000000000"
           }
         ]
+      ],
+      "duckdb_columns": [
+        "order_id",
+        "customer_id"
+      ],
+      "duckdb_types": [
+        "INTEGER",
+        "INTEGER"
       ]
     }
   ]

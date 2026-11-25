@@ -132,8 +132,20 @@ Utiliser un chemin absolu pour `models_dir` : le cœur résout les chemins relat
 `catalog=None` conserve `main.orders` ; `catalog="memory"` donne `memory.main.orders` en mémoire.
 Le catalogue est chargé au démarrage, les modèles à la demande. La certification et les règles
 de divulgation des preuves restent dans le cœur. `import skifer_duckdb` ne charge pas la couche
-sémantique. Passer une connexion explicite en `with` permet d'en gérer la durée de vie ; sans
-argument, fermer celle créée par le helper via `engine.core._get_backend().close()`.
+sémantique. Passer un connecteur explicite en `with`, comme dans l’exemple, permet d’en gérer
+la durée de vie.
+
+## Limites
+
+- Les relations sont paresseuses : une erreur d’exécution peut ne surgir qu’au `fetch`, comme
+  avec un DataFrame Spark. Rien n’est figé entre l’appel et la lecture des résultats.
+- Utiliser un connecteur par thread : une connexion DuckDB n’est pas partagée entre threads.
+- `overwrite` utilise `CREATE OR REPLACE TABLE AS` : les contraintes, index et valeurs par défaut
+  de la table remplacée ne sont pas conservés.
+- Une publication rejoint la transaction déjà ouverte par l’appelant, qui conserve la
+  responsabilité du COMMIT ou du ROLLBACK, y compris après une erreur. Sinon, le connecteur
+  ouvre et termine sa propre transaction ; les tests vérifient qu’un append échouant à
+  l’exécution sur une contrainte laisse la table inchangée et permet une écriture suivante.
 
 ## Périmètre
 
@@ -147,7 +159,7 @@ tout le vocabulaire du résolveur.
 ## Développement et parité
 
 ```bash
-.venv/bin/pytest -q && .venv/bin/ruff check src/ tests/
+.venv/bin/pytest -q && .venv/bin/ruff check src/ tests/ scripts/
 ```
 
 Les **23 cas** de `tests/fixtures/parity_reference.json` comparent l'exécution via le connecteur
@@ -155,6 +167,11 @@ aux lignes Spark DataFrame figées, avec la même normalisation que le cœur. Le
 ni de Spark ni des tests du dépôt Skifer. Le JSON conserve le SHA source, les données (types
 DuckDB inclus), les YAML, les colonnes et les lignes. Les nombres normalisés sont balisés dans
 le JSON pour les distinguer des chaînes numériques ; voir [la provenance](tests/fixtures/README.md).
+Les valeurs numériques sont comparées après quantification à `1e-9` (`int`, `float` et `Decimal`
+confondus, comme dans le harnais du cœur), les dates en ISO et les lignes comme multi-ensemble :
+l’ordre des lignes n’est pas prouvé. Les types et l’ordre des colonnes DuckDB sont épinglés contre
+la référence figée, mais ne sont pas comparés aux types Spark. Le JSON enregistre aussi les
+versions DuckDB et PySpark ; changer de version majeure DuckDB exige de régénérer et revoir la parité.
 
 Pour régénérer la référence, utiliser la commande de la docstring de
 [scripts/freeze_reference.py](scripts/freeze_reference.py) depuis le worktree Skifer et son venv

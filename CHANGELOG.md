@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Plan 46.4 review: pin DuckDB output types/column order and engine versions; describe numeric quantization and row-order limits; exercise certification with the core SQLite store.
 - Plan 46.4 review: single-SELECT publications, exact append schemas by name, case-insensitive catalog with explicit missing-relation errors, caller-owned transactions and borrowed connections.
 
 ### Added

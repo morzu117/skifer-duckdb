@@ -23,6 +23,13 @@ def _literal(value):
     return str(value)
 
 
+def test_reference_duckdb_major_version():
+    assert duckdb.__version__.split(".")[0] == REFERENCE["duckdb_version"].split(".")[0], (
+        f"DuckDB {duckdb.__version__} differs from reference {REFERENCE['duckdb_version']}; "
+        "regénérer et revoir la parité"
+    )
+
+
 @pytest.fixture(scope="module")
 def connector():
     with DuckDBConnector() as connector:
@@ -50,6 +57,8 @@ def test_frozen_dataframe_parity(connector, case):
     try:
         relation = connector.execute_schema(parsed).dataframe
         raw = relation.fetchall()
+        assert relation.columns == case["duckdb_columns"]
+        assert [str(dtype) for dtype in relation.types] == case["duckdb_types"]
         assert sorted(relation.columns) == case["columns"]
         actual = _rows(raw, relation.columns, case["columns"])
         assert actual == expected and expected

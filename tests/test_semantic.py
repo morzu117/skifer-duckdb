@@ -1,7 +1,10 @@
+from contextlib import closing
+from datetime import datetime, timezone
 from uuid import UUID
 
 import pytest
 import yaml
+from skifer.observability.certification_store import RunEvent, SqliteCertificationStore
 from skifer.semantic.access_policy import SemanticAccessDenied
 from skifer.semantic.evidence import EvidencePolicy, hash_sql
 from skifer.semantic.resolver import SemanticQuery
@@ -55,14 +58,29 @@ def test_default_connection_and_lazy_models(models_dir):
         connector.close()
 
 
-def test_semantic_gate_is_kept(models_dir, monkeypatch):
-    with DuckDBConnector() as connector:
-        store = object()
+def test_semantic_gate_is_kept(models_dir, tmp_path, monkeypatch):
+    with (
+        DuckDBConnector() as connector,
+        closing(SqliteCertificationStore(str(tmp_path / "certification.db"))) as store,
+    ):
+        connector.write_table("orders", "SELECT 'FR' AS country, 30 AS amount", "overwrite")
         engine = semantic_engine(
             models_dir, connector, environment="PROD", certification_store=store,
             config={"environments": {"prod": {"semantic_certification_policy": "enforce"}}},
         )
         assert engine.certification_store is store
-        monkeypatch.setattr(connector, "execute_sql_with_metadata", lambda _: pytest.fail("Executed"))
-        with pytest.raises(SemanticAccessDenied):
-            engine.query_with_evidence(SemanticQuery("orders", metrics=["revenue"]))
+        query = SemanticQuery("orders", metrics=["revenue"])
+        with monkeypatch.context() as patch:
+            patch.setattr(connector, "execute_sql_with_metadata", lambda _: pytest.fail("Executed"))
+            with pytest.raises(SemanticAccessDenied) as denied:
+                engine.query_with_evidence(query)
+        assert denied.value.reasons == ("MISSING",)
+        assert denied.value.datasets == ("main.orders",)
+
+        store.append_run_event(RunEvent(
+            event_id="orders:promoted", run_id="orders-run", dataset="main.orders",
+            state="PROMOTED", contract_id="orders", contract_version="1.0.0",
+            definition_hash="orders-definition", occurred_at=datetime.now(timezone.utc),
+        ))
+        assert store.get_certification("main.orders").status == "CERTIFIED"
+        assert engine.query_with_evidence(query).dataframe.fetchall() == [(30,)]

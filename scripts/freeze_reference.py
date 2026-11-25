@@ -46,6 +46,8 @@ def main():
     root = args.skifer.resolve()
     sys.path.insert(0, str(root))
 
+    import duckdb
+    import pyspark
     from tests.conftest import spark as spark_fixture
     from tests.parity.conftest import duck, parity_spark
     from tests.parity.dataset import TABLES
@@ -74,13 +76,18 @@ def main():
             outcome = run_three_way(spark, connection, case.yaml)
             assert outcome.rows_dataframe, f"Empty reference: {case.id}"
             assert outcome.rows_dataframe == outcome.rows_spark_sql == outcome.rows_duckdb, case.id
+            relation = connection.sql(outcome.sql_duckdb)
             cases.append({
                 "id": case.id, "yaml": case.yaml, "columns": outcome.columns,
                 "rows_dataframe": outcome.rows_dataframe,
+                "duckdb_columns": relation.columns,
+                "duckdb_types": [str(dtype) for dtype in relation.types],
             })
             print(f"Frozen {case.id}", flush=True)
     payload = {
         "skifer_commit": commit,
+        "duckdb_version": duckdb.__version__,
+        "pyspark_version": pyspark.__version__,
         "dataset": json.loads(json.dumps(dataset, default=dataset_value)),
         "cases": cases,
     }

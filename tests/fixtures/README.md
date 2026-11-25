@@ -8,4 +8,10 @@
   `run_three_way` harness and retain the normalized Spark DataFrame output.
   Dataset decimals are strings, dates are ISO, and both runtime types are recorded.
   Result decimals use `{"decimal": "..."}` so numeric values and numeric strings
-  remain distinct after JSON round-trip. No numeric tolerance is added on replay.
+  remain distinct after JSON round-trip. Numeric values are compared after quantization
+  to `1e-9`, treating `int`, `float`, and `Decimal` alike, exactly as in the core harness.
+  Dates are compared in ISO format, and rows as a multiset: row order is not proven.
+  DuckDB output types and column order are pinned against the frozen reference, but
+  are **not** compared with Spark types. Each case records `duckdb_columns` and
+  `duckdb_types`; the root records `duckdb_version` and `pyspark_version`.
+  A DuckDB major-version change requires regenerating and reviewing parity.
