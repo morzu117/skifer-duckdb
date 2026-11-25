@@ -162,7 +162,7 @@ def test_append_by_name_and_case_insensitive_catalog(connector):
     ("SELECT 3 AS a", r"missing \['b'\], extra \[\]"),
     ("SELECT 3 AS a, 4 AS b, 5 AS c", r"missing \[\], extra \['c'\]"),
     ("SELECT 3 AS a, 4 AS A", "Duplicate SELECT columns.*a"),
-    ("SELECT 2.7::DOUBLE AS a, 4 AS b", "a.*table type INTEGER.*SELECT type DOUBLE.*cast explicitement"),
+    ("SELECT 2.7::DOUBLE AS a, 4 AS b", "a.*table type INTEGER.*SELECT type DOUBLE.*cast explicitly"),
 ])
 def test_append_schema_refused_before_mutation(connector, monkeypatch, sql, message):
     connector.write_table("orders", "SELECT 1 AS a, 2 AS b", "overwrite")

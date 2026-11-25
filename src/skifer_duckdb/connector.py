@@ -171,7 +171,7 @@ class DuckDBConnector:
                 if column.type != source_type:
                     raise ValueError(
                         f"Column {column.name!r}: table type {column.type}, "
-                        f"SELECT type {source_type}; cast explicitement dans le SELECT"
+                        f"SELECT type {source_type}; cast explicitly in the SELECT"
                     )
             ordered = ", ".join('"' + column.name.replace('"', '""') + '"' for column in columns)
             # DuckDB renders the parsed SELECT without a trailing statement delimiter.
