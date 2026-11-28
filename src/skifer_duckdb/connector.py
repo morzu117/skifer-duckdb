@@ -72,11 +72,24 @@ class DuckDBConnector:
     def fetch_rows(self, result, limit: int) -> list[dict]:
         if limit < 0:
             raise ValueError("limit must be non-negative")
-        columns = list(result.columns)
-        return [
-            dict(zip(columns, row, strict=True))
-            for row in result.limit(limit).fetchall()
-        ]
+        if result is None:
+            return []
+        read_error = None
+        try:
+            columns = list(result.columns)
+            return [
+                dict(zip(columns, row, strict=True))
+                for row in result.limit(limit).fetchall()
+            ]
+        except BaseException as exc:
+            read_error = exc
+            raise
+        finally:
+            try:
+                result.close()
+            except BaseException:
+                if read_error is None:
+                    raise
 
     def resolve_fqn(self, name: str) -> str:
         parts = _parts(name)

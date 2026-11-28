@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
-- Plan 47.14: adopt the shared pipeline orchestration and connector conformance suite; DuckDB row fetching is bounded, statement IDs are no longer fabricated, and direct publication enforces the connector-only scope.
+- Plan 47.14: adopt the shared pipeline orchestration and connector conformance suite; DuckDB row fetching is bounded, releases consumed relations, accepts statements without results, statement IDs are no longer fabricated, and direct publication enforces the connector-only scope.
 - The minimal connector now depends on `skifer-core[dialects]`; the governed semantic layer moves to the `semantic` extra and is imported only when requested.
 
 ### Fixed

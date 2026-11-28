@@ -34,7 +34,10 @@ python3 -m venv .venv
 .venv/bin/pip install --no-deps -e ".[semantic,dev]"
 ```
 
-La borne basse `4.2.0` reste un marqueur installable. Les commentaires
+La seconde commande utilise `--no-deps` pour conserver les distributions locales installées par
+la première, sans demander à `pip` de résoudre `skifer-core` sur PyPI. La borne basse `4.2.0` est
+un marqueur provisoire, non résoluble depuis PyPI avant la publication de `skifer-core` contenant
+47.10 à 47.12. Les commentaires
 `TODO(plan47-47.14)` du manifeste et de la CI demandent au mainteneur de la remplacer par la
 version qu'il choisira pour publier 47.10 à 47.12. La CI installe temporairement les distributions
 `skifer-core` et `skifer` depuis leurs sous-projets sur `main` ; elle suppose donc le lot B mergé.

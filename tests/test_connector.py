@@ -38,6 +38,18 @@ def test_contracts_and_metadata(connector):
     assert connector.execute_sql("SELECT 2").fetchall() == [(2,)]
 
 
+def test_fetch_rows_bounds_empty_results_and_releases_relation(connector):
+    result = connector.execute_sql("SELECT * FROM range(3) AS rows(id)")
+
+    assert connector.fetch_rows(result, 2) == [{"id": 0}, {"id": 1}]
+    with pytest.raises(duckdb.InvalidInputException, match="result closed"):
+        result.fetchall()
+    assert connector.fetch_rows(connector.execute_sql("SELECT 1 AS id"), 0) == []
+    with pytest.raises(ValueError, match="non-negative"):
+        connector.fetch_rows(connector.execute_sql("SELECT 1 AS id"), -1)
+    assert connector.fetch_rows(connector.execute_sql("CREATE TABLE empty_result (id INTEGER)"), 1) == []
+
+
 @pytest.mark.parametrize("name,expected", [
     ("orders", "main.orders"), ("sales.orders", "sales.orders"),
     ("memory.sales.orders", "memory.sales.orders"),
