@@ -1,16 +1,24 @@
-"""skifer-duckdb — Skifer connector for DuckDB.
+"""DuckDB execution, catalog and publication for Skifer, loaded on demand."""
 
-A connector implements the three Skifer core contracts and nothing else:
-
-- **execution**: submit SQL, read a bounded result;
-- **catalog**: resolve and describe relations;
-- **publication**: create or replace a table or a view, with the platform's
-  atomicity and permission rules stated explicitly.
-
-It never carries business logic: the pipeline YAML is compiled once by the
-Skifer core, rendered for this platform's SQL dialect, and handed over here.
-"""
+from importlib import import_module
 
 __version__ = "0.1.0.dev0"
+__all__ = ["DuckDBConnector", "__version__", "semantic_engine"]
 
-__all__ = ["__version__"]
+_EXPORTS = {
+    "DuckDBConnector": (".connector", "DuckDBConnector"),
+    "semantic_engine": (".semantic", "semantic_engine"),
+}
+
+
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module, attribute = _EXPORTS[name]
+    value = getattr(import_module(module, __name__), attribute)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))

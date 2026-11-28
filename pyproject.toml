@@ -12,12 +12,11 @@ license-files = ["LICENSE"]
 authors = [{ name = "Julien Houbart", email = "houbartjulien80@gmail.com" }]
 keywords = ["skifer", "DuckDB", "data-engineering", "declarative", "yaml", "sql"]
 requires-python = ">=3.10"
-# The language, IR, SQL compiler and connector contracts live in skifer today.
-# When skifer-core is published as its own distribution, this line becomes
-# "skifer-core>=X" and nothing else in this package changes.
+# TODO(plan47-47.14): set the lower bound to the user-selected release that
+# publishes Plan 47.10-47.12 before releasing this connector.
 dependencies = [
-    "skifer>=4.1.0",
-    "duckdb>=1.0",
+    "skifer-core[dialects]>=4.2.0,<5",
+    "duckdb>=1.5.6,<2",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -38,6 +37,10 @@ Changelog = "https://github.com/morzu117/skifer-duckdb/blob/main/CHANGELOG.md"
 "Skifer" = "https://github.com/morzu117/skifer"
 
 [project.optional-dependencies]
+# TODO(plan47-47.14): set the lower bound to the same user-selected release.
+semantic = [
+    "skifer>=4.2.0,<5",
+]
 dev = [
     "pytest>=7.0",
     "ruff>=0.1.0",

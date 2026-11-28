@@ -24,8 +24,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install
-        run: pip install -e ".[dev]"
+        run: |
+          # TODO(plan47-47.14): use the user-selected PyPI lower bound once the release
+          # containing Plan 47.10-47.12 is published.
+          pip install "skifer-core[dialects] @ git+https://github.com/morzu117/skifer@main#subdirectory=packaging/skifer-core" \
+            "skifer @ git+https://github.com/morzu117/skifer@main#subdirectory=packaging/skifer" \
+            "duckdb>=1.5.6,<2" "pytest>=7.0" "ruff>=0.1.0"
+          pip install --no-deps -e ".[semantic,dev]"
       - name: Lint
-        run: ruff check src/ tests/
+        run: ruff check src/ tests/ scripts/
       - name: Test
         run: pytest -q

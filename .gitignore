@@ -101,3 +101,5 @@ _SUCCESS
 /site/
 .skifer_observability.db
 claude_max_justification.txt
+# Frozen Spark reference is a reviewed test artifact.
+!tests/fixtures/*.json
