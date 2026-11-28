@@ -25,13 +25,13 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          # TODO(release 4.2): switch back to PyPI once Skifer 4.2 is published.
-          # The checkout still declares 4.1.0; install dependencies explicitly before
-          # bypassing only the connector's metadata floor for this source-based CI.
-          pip install "skifer[dialects] @ git+https://github.com/morzu117/skifer@main" "duckdb>=1.5.6,<2" "pytest>=7.0" "ruff>=0.1.0"
-          pip install --no-deps -e ".[dev]"
-          # pip install "skifer[dialects]>=4.2.0" -e ".[dev]"
+          # TODO(plan47-47.14): use the user-selected PyPI lower bound once the release
+          # containing Plan 47.10-47.12 is published.
+          pip install "skifer-core[dialects] @ git+https://github.com/morzu117/skifer@main#subdirectory=packaging/skifer-core" \
+            "skifer @ git+https://github.com/morzu117/skifer@main#subdirectory=packaging/skifer" \
+            "duckdb>=1.5.6,<2" "pytest>=7.0" "ruff>=0.1.0"
+          pip install --no-deps -e ".[semantic,dev]"
       - name: Lint
-        run: ruff check src/ tests/
+        run: ruff check src/ tests/ scripts/
       - name: Test
         run: pytest -q

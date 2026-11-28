@@ -8,9 +8,9 @@ import duckdb
 import pytest
 from skifer.core.ir import parse_to_ir
 from skifer.core.schema_loader import parse_schema
+from skifer.testing.normalize import _rows
 
 from skifer_duckdb import DuckDBConnector
-from tests._normalize import _rows
 
 REFERENCE = json.loads((Path(__file__).parent / "fixtures/parity_reference.json").read_text())
 

@@ -9,29 +9,35 @@ connexion, exécute ce SQL et renvoie la `DuckDBPyRelation` native, paresseuse :
 
 ## Installation
 
-Python 3.10+, `skifer[dialects]>=4.2.0`, DuckDB `>=1.5.6,<2` :
+Python 3.10+, `skifer-core[dialects]>=4.2.0,<5`, DuckDB `>=1.5.6,<2` :
 
 ```bash
 pip install skifer-duckdb
 ```
 
-Tant que Skifer 4.2 n'est pas sur PyPI, installer le cœur depuis le worktree du Plan 46 :
+Cette installation minimale apporte trois distributions de dépendances applicatives —
+`skifer-core`, `PyYAML` et `sqlglot` — plus DuckDB. La couche sémantique est un extra explicite :
+
+```bash
+pip install 'skifer-duckdb[semantic]'
+```
+
+Sans cet extra, `semantic_engine(...)` indique cette commande d'installation. Tant que la
+version publiant les points 47.10 à 47.12 n'est pas sur PyPI, installer le cœur et la couche
+sémantique depuis leurs sous-projets du worktree Skifer :
 
 ```bash
 cd /chemin/vers/skifer-duckdb
 python3 -m venv .venv
-.venv/bin/pip install -e "/chemin/vers/skifer[dialects]" "duckdb>=1.5.6,<2" "pytest>=7.0" "ruff>=0.1.0"
-.venv/bin/pip install --no-deps -e ".[dev]"
+.venv/bin/pip install "/chemin/vers/skifer/packaging/skifer-core[dialects]" \
+  /chemin/vers/skifer/packaging/skifer "duckdb>=1.5.6,<2" "pytest>=7.0" "ruff>=0.1.0"
+.venv/bin/pip install --no-deps -e ".[semantic,dev]"
 ```
 
-Le worktree du Plan 46 déclare encore la version `4.1.0` malgré les contrats 4.2 présents.
-L'installation locale utilise donc `--no-deps` pour le connecteur après installation explicite
-des dépendances ; elle ne change aucune version. `pip check` signale ce décalage de métadonnées
-attendu jusqu'au passage du cœur à 4.2. La contrainte distribuée reste `skifer[dialects]>=4.2.0`.
-
-La CI installe temporairement Skifer depuis `git+https://github.com/morzu117/skifer@main`.
-**Elle ne pourra être verte qu'après le merge du Plan 46 sur `main`.** Le commentaire
-`TODO(release 4.2)` indique la ligne PyPI à réactiver lors de la publication.
+La borne basse `4.2.0` reste un marqueur installable. Les commentaires
+`TODO(plan47-47.14)` du manifeste et de la CI demandent au mainteneur de la remplacer par la
+version qu'il choisira pour publier 47.10 à 47.12. La CI installe temporairement les distributions
+`skifer-core` et `skifer` depuis leurs sous-projets sur `main` ; elle suppose donc le lot B mergé.
 
 DuckDB 2.0.1 échoue sur la référence figée : `round(2.675, 2)` renvoie `2.67` au lieu de `2.68`
 sur Spark / DuckDB 1.5.6. La dépendance exclut 2.x ; aucun résultat ni tolérance n'est ajusté.
@@ -57,7 +63,7 @@ with DuckDBConnector() as connector:
     print(connector.report(parsed))
     result = connector.execute_schema(parsed)
     assert sorted(result.dataframe.fetchall()) == [("DE", 5), ("FR", 30)]
-    print(result.statement_id, result.metadata)  # UUID local, {"dialect": "duckdb"}
+    print(result.statement_id, result.metadata)  # None, {"dialect": "duckdb"}
     connector.publish_schema(parsed, "revenue_by_country", "overwrite")
     connector.create_or_replace_view("revenue_view", "SELECT * FROM revenue_by_country")
 ```
@@ -67,20 +73,25 @@ with DuckDBConnector() as connector:
   une connexion fournie reste ouverte et appartient à l’appelant. Avec `connection=`, laisser
   `path` et `read_only` à leur valeur par défaut. Consommer les relations avant fermeture.
 - `execute_sql(sql)` conserve l'API historique de Board. `execute_sql_with_metadata(sql)`
-  renvoie un `ExecutionResult`. Le SQL brut est exécuté tel quel ; les instructions sans résultat
-  peuvent renvoyer `None`, comme `connection.sql`.
+  renvoie un `ExecutionResult` avec `statement_id=None` : DuckDB ne fournit pas d'identifiant et
+  le connecteur n'en fabrique pas. Le SQL brut est exécuté tel quel ; les instructions sans
+  résultat peuvent renvoyer `None`, comme `connection.sql`. `fetch_rows(result, limit)` consomme
+  au plus `limit` lignes de la relation native et les rend sous forme de dictionnaires.
 - `resolve_fqn("orders")` donne `main.orders`. Deux ou trois parties restent inchangées ; noms
-  vides, plus de trois parties, guillemets et backticks sont refusés. `table_exists` et `columns`
-  interrogent le catalogue sans distinction de casse ; `columns()` lève `LookupError` avec le
-  FQN résolu si la relation est absente.
+  vides, plus de trois parties et tout caractère de citation (apostrophes, guillemets, backticks,
+  crochets) sont refusés. `table_exists` et `columns` interrogent le catalogue sans distinction de
+  casse ; `columns()` lève `LookupError` avec le FQN résolu si la relation est absente.
 - Les publications exigent exactement un SELECT (un `;` final est accepté). `overwrite` remplace ;
   `append` exige une table de base existante et les mêmes noms de colonnes (sans distinction de
   casse, sans doublons) et types exacts. L’insertion suit les noms, dans l’ordre de la table ;
   convertir explicitement les types dans le SELECT si nécessaire. Tout autre mode est refusé
   avant exécution. Créer les schémas nécessaires explicitement.
-- `capability(key)` et `report(parsed)` délèguent à la matrice du cœur. `compile(parsed)` rend le
-  dialecte DuckDB ; les capacités refusées lèvent `SqlCompilationError`. Les conditions restent
-  visibles dans le rapport, sans devenir une promesse générale de parité.
+- `report(parsed)`, `compile(parsed)`, `execute_schema(parsed)` et `publish_schema(...)` délèguent
+  à l'orchestration partagée de `skifer.core.pipeline`. Une publication directe refuse un
+  `data_product`, un sink autre que `delta` ou une matérialisation autre que `table` : ces chemins
+  gouvernés passent par `SkiferEngine`. `capability(key)` reste l'accès direct à la matrice. Les
+  capacités refusées lèvent `SqlCompilationError` et les conditions restent visibles dans le
+  rapport, sans devenir une promesse générale de parité.
 
 ## Couche sémantique
 
@@ -128,6 +139,8 @@ with DuckDBConnector() as connector:
 
 `semantic_engine(models_dir, connector=None, *, catalog=None, environment="DEV", config=None,
 certification_store=None)` délègue à `SemanticEngine.from_backend(..., dialect="duckdb")`.
+Il importe `skifer.semantic` seulement à l'appel et requiert `pip install
+'skifer-duckdb[semantic]'`.
 Utiliser un chemin absolu pour `models_dir` : le cœur résout les chemins relatifs depuis sa propre racine.
 `catalog=None` conserve `main.orders` ; `catalog="memory"` donne `memory.main.orders` en mémoire.
 Le catalogue est chargé au démarrage, les modèles à la demande. La certification et les règles
@@ -163,7 +176,7 @@ tout le vocabulaire du résolveur.
 ```
 
 Les **23 cas** de `tests/fixtures/parity_reference.json` comparent l'exécution via le connecteur
-aux lignes Spark DataFrame figées, avec la même normalisation que le cœur. Les tests ne dépendent
+aux lignes Spark DataFrame figées, avec `skifer.testing.normalize`. Les tests ne dépendent
 ni de Spark ni des tests du dépôt Skifer. Le JSON conserve le SHA source, les données (types
 DuckDB inclus), les YAML, les colonnes et les lignes. Les nombres normalisés sont balisés dans
 le JSON pour les distinguer des chaînes numériques ; voir [la provenance](tests/fixtures/README.md).

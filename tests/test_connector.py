@@ -1,5 +1,3 @@
-from uuid import UUID
-
 import duckdb
 import pytest
 from skifer.core.capability_matrix import capability
@@ -9,12 +7,15 @@ from skifer.core.connector import (
     ExecutionContract,
     ExecutionResult,
     PublicationContract,
+    RowsContract,
 )
 from skifer.core.ir import parse_to_ir
+from skifer.core.pipeline import PublicationRefused
 from skifer.core.schema_loader import parse_schema
 from skifer.core.sql_compiler import SqlCompilationError
 
 from skifer_duckdb import DuckDBConnector
+from skifer_duckdb import connector as connector_module
 
 
 @pytest.fixture
@@ -24,16 +25,16 @@ def connector():
 
 
 def test_contracts_and_metadata(connector):
-    for contract in (ExecutionContract, CatalogContract, PublicationContract):
+    for contract in (ExecutionContract, RowsContract, CatalogContract, PublicationContract):
         assert isinstance(connector, contract)
     result = connector.execute_sql_with_metadata("SELECT 42 AS answer")
     assert isinstance(result, ExecutionResult)
     assert isinstance(result.dataframe, duckdb.DuckDBPyRelation)
     assert result.dataframe.columns == ["answer"]
     assert result.dataframe.fetchall() == [(42,)]
-    assert UUID(result.statement_id).version == 4
+    assert result.statement_id is None
     assert result.metadata == {"dialect": "duckdb"}
-    assert connector.execute_sql_with_metadata("SELECT 1").statement_id != result.statement_id
+    assert connector.fetch_rows(connector.execute_sql("SELECT 1 AS id"), 1) == [{"id": 1}]
     assert connector.execute_sql("SELECT 2").fetchall() == [(2,)]
 
 
@@ -45,7 +46,9 @@ def test_resolve(connector, name, expected):
     assert connector.resolve_fqn(name) == expected
 
 
-@pytest.mark.parametrize("name", ["a.b.c.d", 'a."b"', "`orders`", "a'b", "", "a..b"])
+@pytest.mark.parametrize(
+    "name", ["a.b.c.d", 'a."b"', "`orders`", "[orders]", "a'b", "", "a..b"]
+)
 def test_invalid_names(connector, name):
     for operation in (connector.resolve_fqn, connector.table_exists, connector.columns):
         with pytest.raises(ValueError):
@@ -275,3 +278,65 @@ def test_compile_execute_publish_and_core_capabilities(connector):
     '''))
     with pytest.raises(SqlCompilationError, match="op:expr"):
         connector.compile(refused)
+
+
+def test_pipeline_methods_delegate_to_shared_orchestration(connector, monkeypatch):
+    parsed = object()
+    result = ExecutionResult(dataframe=object())
+    calls = []
+
+    monkeypatch.setattr(
+        connector_module.pipeline,
+        "report",
+        lambda value, backend: calls.append(("report", value, backend)) or {"shared": True},
+    )
+    monkeypatch.setattr(
+        connector_module.pipeline,
+        "compile",
+        lambda value, backend: calls.append(("compile", value, backend)) or "SELECT shared",
+    )
+    monkeypatch.setattr(
+        connector_module.pipeline,
+        "execute",
+        lambda value, backend: calls.append(("execute", value, backend)) or result,
+    )
+    monkeypatch.setattr(
+        connector_module.pipeline,
+        "publish",
+        lambda value, backend, fqn, mode: calls.append(
+            ("publish", value, backend, fqn, mode)
+        ),
+    )
+
+    assert connector.report(parsed) == {"shared": True}
+    assert connector.compile(parsed) == "SELECT shared"
+    assert connector.execute_schema(parsed) is result
+    assert connector.publish_schema(parsed, "result", "overwrite") is None
+    assert calls == [
+        ("report", parsed, connector),
+        ("compile", parsed, connector),
+        ("execute", parsed, connector),
+        ("publish", parsed, connector, "result", "overwrite"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message"),
+    [
+        (
+            "data_product: {id: finance.orders, version: 1.0.0, owner: finance}",
+            "SkiferEngine",
+        ),
+        ("sink: {type: postgres}", "sink type 'postgres'"),
+        ("materialization: materialized_view", "materialization type 'table'"),
+    ],
+)
+def test_publish_schema_enforces_shared_publication_scope(connector, declaration, message):
+    parsed = parse_to_ir(parse_schema(f"""
+        tables: [{{name: orders, alias: ord}}]
+        select_final: [[id, id]]
+        {declaration}
+    """))
+
+    with pytest.raises(PublicationRefused, match=message):
+        connector.publish_schema(parsed, "result", "overwrite")

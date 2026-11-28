@@ -1,6 +1,5 @@
 from contextlib import closing
 from datetime import datetime, timezone
-from uuid import UUID
 
 import pytest
 import yaml
@@ -43,7 +42,7 @@ def test_semantic_query_and_evidence(models_dir, catalog):
         assert "`" not in sql
         assert ('"memory"."main"."orders"' if catalog else '"main"."orders"') in sql
         assert result.evidence.sql_hash == hash_sql(sql)
-        assert UUID(result.evidence.statement_id).version == 4
+        assert result.evidence.statement_id is None
         assert sorted(connector.execute_sql(sql).fetchall()) == [("DE", 5), ("FR", 30)]
 
 

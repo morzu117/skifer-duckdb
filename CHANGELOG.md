@@ -5,7 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Plan 47.14: adopt the shared pipeline orchestration and connector conformance suite; DuckDB row fetching is bounded, statement IDs are no longer fabricated, and direct publication enforces the connector-only scope.
+- The minimal connector now depends on `skifer-core[dialects]`; the governed semantic layer moves to the `semantic` extra and is imported only when requested.
+
 ### Fixed
+- Connector conformance now rejects square-bracket quoted relation names as required by contract v1.
 - Plan 46.4 review: pin DuckDB output types/column order and engine versions; describe numeric quantization and row-order limits; exercise certification with the core SQLite store.
 - Plan 46.4 review: single-SELECT publications, exact append schemas by name, case-insensitive catalog with explicit missing-relation errors, caller-owned transactions and borrowed connections.
 

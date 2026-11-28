@@ -1,16 +1,15 @@
 """One DuckDB connection implementing Skifer's three narrow SQL contracts."""
 
 from contextlib import contextmanager, suppress
-from uuid import uuid4
 
 import duckdb
+from skifer.core import pipeline
 from skifer.core.capability_matrix import capability
 from skifer.core.connector import ColumnInfo, ConnectorCapabilities, ExecutionResult, WriteMode
-from skifer.core.sql_compiler import capability_report, compile_select
 
 
 def _parts(name: str) -> list[str]:
-    if not isinstance(name, str) or any(char in name for char in "`\"'"):
+    if not isinstance(name, str) or any(char in name for char in "`\"'[]"):
         raise ValueError(f"Expected an unquoted relation name: {name!r}")
     parts = name.split(".")
     if not 1 <= len(parts) <= 3 or any(not part.strip() for part in parts):
@@ -66,9 +65,18 @@ class DuckDBConnector:
     def execute_sql_with_metadata(self, sql) -> ExecutionResult:
         return ExecutionResult(
             dataframe=self.execute_sql(sql),
-            statement_id=str(uuid4()),
+            statement_id=None,
             metadata={"dialect": "duckdb"},
         )
+
+    def fetch_rows(self, result, limit: int) -> list[dict]:
+        if limit < 0:
+            raise ValueError("limit must be non-negative")
+        columns = list(result.columns)
+        return [
+            dict(zip(columns, row, strict=True))
+            for row in result.limit(limit).fetchall()
+        ]
 
     def resolve_fqn(self, name: str) -> str:
         parts = _parts(name)
@@ -185,13 +193,13 @@ class DuckDBConnector:
         return capability("duckdb", key)
 
     def report(self, parsed):
-        return capability_report(parsed, "duckdb")
+        return pipeline.report(parsed, self)
 
     def compile(self, parsed) -> str:
-        return compile_select(parsed, resolve_table=self.resolve_fqn, dialect="duckdb")
+        return pipeline.compile(parsed, self)
 
     def execute_schema(self, parsed) -> ExecutionResult:
-        return self.execute_sql_with_metadata(self.compile(parsed))
+        return pipeline.execute(parsed, self)
 
     def publish_schema(self, parsed, fqn, mode) -> None:
-        self.write_table(fqn, self.compile(parsed), mode)
+        pipeline.publish(parsed, self, fqn, mode)
