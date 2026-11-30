@@ -17,6 +17,8 @@ from skifer.core.sql_compiler import SqlCompilationError
 from skifer_duckdb import DuckDBConnector
 from skifer_duckdb import connector as connector_module
 
+DUCKDB_MAJOR = int(duckdb.__version__.split(".")[0])
+
 
 @pytest.fixture
 def connector():
@@ -42,8 +44,13 @@ def test_fetch_rows_bounds_empty_results_and_releases_relation(connector):
     result = connector.execute_sql("SELECT * FROM range(3) AS rows(id)")
 
     assert connector.fetch_rows(result, 2) == [{"id": 0}, {"id": 1}]
-    with pytest.raises(duckdb.InvalidInputException, match="result closed"):
-        result.fetchall()
+    if DUCKDB_MAJOR == 1:
+        with pytest.raises(duckdb.InvalidInputException, match="result closed"):
+            result.fetchall()
+    else:
+        # DuckDB 2 relations are declarative and rerun after close().
+        assert result.fetchall() == [(0,), (1,), (2,)]
+    assert connector.execute_sql("SELECT 42").fetchall() == [(42,)]
     assert connector.fetch_rows(connector.execute_sql("SELECT 1 AS id"), 0) == []
     with pytest.raises(ValueError, match="non-negative"):
         connector.fetch_rows(connector.execute_sql("SELECT 1 AS id"), -1)
@@ -58,8 +65,12 @@ def test_fetch_rows_refuses_duplicate_column_names_and_releases_relation(connect
         match=r"Duplicate result columns: \['duplicate'\]; use unique aliases",
     ):
         connector.fetch_rows(result, 1)
-    with pytest.raises(duckdb.InvalidInputException, match="result closed"):
-        result.fetchall()
+    if DUCKDB_MAJOR == 1:
+        with pytest.raises(duckdb.InvalidInputException, match="result closed"):
+            result.fetchall()
+    else:
+        assert result.fetchall() == [(1, 2)]
+    assert connector.execute_sql("SELECT 42").fetchall() == [(42,)]
 
 
 @pytest.mark.parametrize("name,expected", [
@@ -226,8 +237,14 @@ def test_caller_owns_failed_transaction(connector):
     connector.execute_sql("CREATE TABLE marker (id INTEGER)")
     with pytest.raises(duckdb.BinderException):
         connector.write_table("orders", "SELECT missing", "overwrite")
-    # A connector rollback would have removed the caller's earlier table.
-    assert connector.table_exists("marker")
+    if DUCKDB_MAJOR == 1:
+        # A connector rollback would have removed the caller's earlier table.
+        assert connector.table_exists("marker")
+    else:
+        # DuckDB 2 aborts an explicit transaction after a binding error; the connector still
+        # leaves rollback and recovery to the caller instead of rolling it back implicitly.
+        with pytest.raises(duckdb.TransactionException, match="transaction is aborted"):
+            connector.table_exists("marker")
     connector.execute_sql("ROLLBACK")
     assert not connector.table_exists("marker")
 

@@ -9,7 +9,7 @@ connexion, exécute ce SQL et renvoie la `DuckDBPyRelation` native, paresseuse :
 
 ## Installation
 
-Python 3.10+, `skifer-core[dialects]>=4.2.0,<5`, DuckDB `>=1.5.6,<2` :
+Python 3.10+, `skifer-core[dialects]>=4.2.0,<5`, DuckDB `>=1.5.6,<3` :
 
 ```bash
 pip install skifer-duckdb
@@ -30,7 +30,7 @@ sémantique depuis leurs sous-projets du worktree Skifer :
 cd /chemin/vers/skifer-duckdb
 python3 -m venv .venv
 .venv/bin/pip install "/chemin/vers/skifer/packaging/skifer-core[dialects]" \
-  /chemin/vers/skifer/packaging/skifer "duckdb>=1.5.6,<2" "pytest>=7.0" "ruff>=0.1.0"
+  /chemin/vers/skifer/packaging/skifer "duckdb>=1.5.6,<3" "pytest>=7.0" "ruff>=0.1.0"
 .venv/bin/pip install --no-deps -e ".[semantic,dev]"
 ```
 
@@ -42,8 +42,10 @@ un marqueur provisoire, non résoluble depuis PyPI avant la publication de `skif
 version qu'il choisira pour publier 47.10 à 47.12. La CI installe temporairement les distributions
 `skifer-core` et `skifer` depuis leurs sous-projets sur `main` ; elle suppose donc le lot B mergé.
 
-DuckDB 2.0.1 échoue sur la référence figée : `round(2.675, 2)` renvoie `2.67` au lieu de `2.68`
-sur Spark / DuckDB 1.5.6. La dépendance exclut 2.x ; aucun résultat ni tolérance n'est ajusté.
+DuckDB 1.5.6 et 2.0.1 sont testés. `op:round` est **Conditional** : la parité est prouvée
+sur `DECIMAL`, mais sur `DOUBLE`, DuckDB 2 arrondit la valeur binaire
+(`ROUND(2.675::DOUBLE, 2) = 2.67`) quand Spark arrondit sa représentation décimale (`2.68`).
+Les tests épinglent explicitement cette divergence sans l'absorber dans une tolérance générale.
 
 ## Connecteur
 
@@ -79,7 +81,9 @@ with DuckDBConnector() as connector:
   renvoie un `ExecutionResult` avec `statement_id=None` : DuckDB ne fournit pas d'identifiant et
   le connecteur n'en fabrique pas. Le SQL brut est exécuté tel quel ; les instructions sans
   résultat peuvent renvoyer `None`, comme `connection.sql`. `fetch_rows(result, limit)` consomme
-  au plus `limit` lignes de la relation native et les rend sous forme de dictionnaires.
+  au plus `limit` lignes de la relation native et les rend sous forme de dictionnaires. Sous
+  DuckDB 2, les relations sont déclaratives et peuvent être réexécutées après `close()` ; le
+  connecteur garantit surtout qu'aucun résultat interne de `execute()` ne bloque le travail suivant.
 - `resolve_fqn("orders")` donne `main.orders`. Deux ou trois parties restent inchangées ; noms
   vides, plus de trois parties et tout caractère de citation (apostrophes, guillemets, backticks,
   crochets) sont refusés. `table_exists` et `columns` interrogent le catalogue sans distinction de
@@ -159,9 +163,11 @@ la durée de vie.
 - `overwrite` utilise `CREATE OR REPLACE TABLE AS` : les contraintes, index et valeurs par défaut
   de la table remplacée ne sont pas conservés.
 - Une publication rejoint la transaction déjà ouverte par l’appelant, qui conserve la
-  responsabilité du COMMIT ou du ROLLBACK, y compris après une erreur. Sinon, le connecteur
-  ouvre et termine sa propre transaction ; les tests vérifient qu’un append échouant à
-  l’exécution sur une contrainte laisse la table inchangée et permet une écriture suivante.
+  responsabilité du COMMIT ou du ROLLBACK. DuckDB 2 marque une transaction explicite comme
+  abortée après une erreur de binding : l'appelant doit alors faire `ROLLBACK`, que le connecteur
+  n'effectue pas implicitement. Sinon, le connecteur ouvre et termine sa propre transaction ; les
+  tests vérifient qu’un append échouant à l’exécution sur une contrainte laisse la table inchangée
+  et permet une écriture suivante.
 
 ## Périmètre
 
@@ -179,7 +185,8 @@ tout le vocabulaire du résolveur.
 ```
 
 Les **23 cas** de `tests/fixtures/parity_reference.json` comparent l'exécution via le connecteur
-aux lignes Spark DataFrame figées, avec `skifer.testing.normalize`. Les tests ne dépendent
+aux lignes Spark DataFrame figées, avec `skifer.testing.normalize`. Un test distinct prouve
+`op:round` sur `DECIMAL(4,3)`. Les tests ne dépendent
 ni de Spark ni des tests du dépôt Skifer. Le JSON conserve le SHA source, les données (types
 DuckDB inclus), les YAML, les colonnes et les lignes. Les nombres normalisés sont balisés dans
 le JSON pour les distinguer des chaînes numériques ; voir [la provenance](tests/fixtures/README.md).
@@ -187,7 +194,9 @@ Les valeurs numériques sont comparées après quantification à `1e-9` (`int`, 
 confondus, comme dans le harnais du cœur), les dates en ISO et les lignes comme multi-ensemble :
 l’ordre des lignes n’est pas prouvé. Les types et l’ordre des colonnes DuckDB sont épinglés contre
 la référence figée, mais ne sont pas comparés aux types Spark. Le JSON enregistre aussi les
-versions DuckDB et PySpark ; changer de version majeure DuckDB exige de régénérer et revoir la parité.
+versions DuckDB et PySpark. La référence a été produite sous DuckDB 1.5.6 et reste la vérité
+Spark ; sous DuckDB 2, les deux motifs `round` sur `DOUBLE` sont ajustés explicitement vers `2.67`
+et leur nombre est épinglé, tandis que tous les autres résultats restent comparés sans adaptation.
 
 Pour régénérer la référence, utiliser la commande de la docstring de
 [scripts/freeze_reference.py](scripts/freeze_reference.py) depuis le worktree Skifer et son venv
