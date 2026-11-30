@@ -196,6 +196,54 @@ def test_append_by_name_and_case_insensitive_catalog(connector):
     assert connector.execute_sql("SELECT * FROM orders ORDER BY a").fetchall() == [(1, 2), (10, 20)]
 
 
+def test_append_struct_and_list_types(connector):
+    connector.execute_sql(
+        "CREATE TABLE nested (payload STRUCT(id INTEGER, label VARCHAR), scores INTEGER[])"
+    )
+
+    connector.write_table(
+        "nested",
+        "SELECT {'id': 1, 'label': 'one'}::STRUCT(id INTEGER, label VARCHAR) AS payload, "
+        "[10, 20]::INTEGER[] AS scores",
+        "append",
+    )
+
+    assert connector.execute_sql("SELECT * FROM nested").fetchall() == [
+        ({"id": 1, "label": "one"}, [10, 20]),
+    ]
+
+
+def test_append_with_cte(connector):
+    connector.execute_sql("CREATE TABLE orders (id INTEGER, label VARCHAR)")
+
+    connector.write_table(
+        "orders",
+        "WITH batch AS (SELECT 2::INTEGER AS id, 'two'::VARCHAR AS label) "
+        "SELECT label, id FROM batch",
+        "append",
+    )
+
+    assert connector.execute_sql("SELECT * FROM orders").fetchall() == [(2, "two")]
+
+
+def test_append_refuses_different_nested_type(connector):
+    connector.execute_sql(
+        "CREATE TABLE nested (payload STRUCT(id INTEGER, label VARCHAR), scores INTEGER[])"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=r"payload.*table type STRUCT.*SELECT type STRUCT.*cast explicitly",
+    ):
+        connector.write_table(
+            "nested",
+            "SELECT {'id': 1, 'label': 'one'}::STRUCT(id BIGINT, label VARCHAR) AS payload, "
+            "[10, 20]::INTEGER[] AS scores",
+            "append",
+        )
+    assert connector.execute_sql("SELECT * FROM nested").fetchall() == []
+
+
 @pytest.mark.parametrize("sql,message", [
     ("SELECT 3 AS a", r"missing \['b'\], extra \[\]"),
     ("SELECT 3 AS a, 4 AS b, 5 AS c", r"missing \[\], extra \['c'\]"),
