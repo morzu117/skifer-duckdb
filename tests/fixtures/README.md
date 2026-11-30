@@ -13,5 +13,7 @@
   Dates are compared in ISO format, and rows as a multiset: row order is not proven.
   DuckDB output types and column order are pinned against the frozen reference, but
   are **not** compared with Spark types. Each case records `duckdb_columns` and
-  `duckdb_types`; the root records `duckdb_version` and `pyspark_version`.
-  A DuckDB major-version change requires regenerating and reviewing parity.
+  `duckdb_types`; the root records `duckdb_version` and `pyspark_version`. The Spark reference
+  remains frozen from DuckDB 1.5.6. Tests on DuckDB 2 pin only the two known DOUBLE-rounding
+  patterns (`2.675` becomes `2.67` rather than Spark's `2.68`); DECIMAL parity has a separate
+  executed proof. A new major version requires reviewing parity, but not rewriting Spark truth.
