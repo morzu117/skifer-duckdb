@@ -11,6 +11,9 @@ connexion, exécute ce SQL et renvoie la `DuckDBPyRelation` native, paresseuse :
 
 Python 3.10+, `skifer-core[dialects]>=4.2.0,<5`, DuckDB `>=1.5.6,<3` :
 
+DuckDB 2 demande Python 3.11 ou ultérieur. Sous Python 3.10, ce pin se résout donc vers
+DuckDB 1.5.x.
+
 ```bash
 pip install skifer-duckdb
 ```
