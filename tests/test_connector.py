@@ -50,6 +50,18 @@ def test_fetch_rows_bounds_empty_results_and_releases_relation(connector):
     assert connector.fetch_rows(connector.execute_sql("CREATE TABLE empty_result (id INTEGER)"), 1) == []
 
 
+def test_fetch_rows_refuses_duplicate_column_names_and_releases_relation(connector):
+    result = connector.execute_sql("SELECT 1 AS duplicate, 2 AS duplicate")
+
+    with pytest.raises(
+        ValueError,
+        match=r"Duplicate result columns: \['duplicate'\]; use unique aliases",
+    ):
+        connector.fetch_rows(result, 1)
+    with pytest.raises(duckdb.InvalidInputException, match="result closed"):
+        result.fetchall()
+
+
 @pytest.mark.parametrize("name,expected", [
     ("orders", "main.orders"), ("sales.orders", "sales.orders"),
     ("memory.sales.orders", "memory.sales.orders"),
