@@ -6,7 +6,9 @@ from dataclasses import asdict, replace
 from datetime import timedelta
 from pathlib import Path
 from threading import Lock
+from typing import ClassVar
 from uuid import UUID, uuid4
+from weakref import WeakValueDictionary
 
 import duckdb
 from skifer.core import pipeline
@@ -294,7 +296,7 @@ class _PublicationTables:
     def write_staging(self, relation, fqn):
         schema = ".".join(_parts(fqn)[:-1])
         self.connector._execute_all(f"CREATE SCHEMA IF NOT EXISTS {_quote_fqn(schema)}")
-        relation.create(fqn)
+        relation.create(_quote_fqn(fqn))
 
     def read_staging(self, fqn):
         return self.connector.connection.table(_quote_fqn(fqn))
@@ -313,10 +315,13 @@ class _PublicationTables:
             f"CASE WHEN ({render(predicate, 'duckdb')}) THEN '{label}' END"
             for label, predicate in predicates.items()
         ]
-        version = contract_version.replace("'", "''")
+        if str(UUID(run_id)) != run_id:
+            raise ValueError("Quarantine requires a canonical UUID for run_id")
         return relation.project(
-            f"*, concat_ws(',', {', '.join(cases)}) AS _violations, "
-            f"'{run_id}' AS _run_id, '{version}' AS _contract_version"
+            duckdb.StarExpression(),
+            duckdb.SQLExpression(f"concat_ws(',', {', '.join(cases)})").alias("_violations"),
+            duckdb.ConstantExpression(run_id).alias("_run_id"),
+            duckdb.ConstantExpression(contract_version).alias("_contract_version"),
         )
 
 
@@ -327,9 +332,10 @@ class DuckDBCertifiedPublisher:
     atomic = True
     concurrent_writers = True
     supports_delta_sink = False
-    # DuckDB allows one read/write process per file. Serialize stage creation
-    # (shared schema DDL and contract registration); commits still race in DuckDB.
-    _stage_lock = Lock()
+    # DuckDB rejects concurrent catalog writes to the same schema/table, even for
+    # CREATE IF NOT EXISTS. Serialize staging and registry setup within each file.
+    _stage_locks: ClassVar = WeakValueDictionary()
+    _stage_locks_guard = Lock()
     staging_schema = "_skifer_staging"
     quarantine_schema = "_skifer_quarantine"
 
@@ -337,6 +343,8 @@ class DuckDBCertifiedPublisher:
         self.monitor = connector
         self._stage_store = DuckDBCertificationStore(connection=connector.connection)
         self.store = DuckDBCertificationStore(self._stage_store.path)
+        with self._stage_locks_guard:
+            self._stage_lock = self._stage_locks.setdefault(self.store.path, Lock())
         self.environment = dict(environment or {})
         self._writer = DuckDBConnector(
             connection=self.store.connection, default_schema=connector.default_schema
@@ -386,7 +394,9 @@ class DuckDBCertifiedPublisher:
             # Evidence may be appended concurrently, on independent store sessions.
             for table in ("checks", "validations", "incidents"):
                 self._stage_store._ensure_table(table)
-            self.monitor._execute_all(f"CREATE SCHEMA IF NOT EXISTS {self.quarantine_schema}")
+            self.monitor._execute_all(
+                f"CREATE SCHEMA IF NOT EXISTS {_quote_fqn(self.quarantine_schema)}"
+            )
             return stage_dataframe(
                 _PublicationTables(self.monitor), run, definition, self._stage_store, relation
             )
@@ -462,7 +472,8 @@ class DuckDBCertifiedPublisher:
                     _DuckDBPromotionStore(self.store, expected_previous),
                 )
         except duckdb.TransactionException as exc:
-            if "conflict" in str(exc).lower():
+            # Both supported drivers expose catalog write conflicts as TransactionException.
+            if str(exc).startswith("TransactionContext Error: Catalog write-write conflict "):
                 raise ConcurrentPublicationConflict() from exc
             raise
 

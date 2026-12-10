@@ -180,6 +180,42 @@ class TestDuckDBPublication(CertifiedPublicationConformance):
         assert self.visible() == ((20,), b.run_id)
         assert self.stored_state(a) == "STAGED"
 
+    def test_duckdb_catalog_write_conflict(self):
+        run = self._stage(10)
+        self.validate(run)
+        with self.second_connection() as other:
+            other.execute("BEGIN")
+            other.execute("CREATE TABLE main.orders AS SELECT 20 AS id")
+            with pytest.raises(ConcurrentPublicationConflict) as caught:
+                self.publisher.commit_validated(run, self.definition, None)
+            assert str(caught.value) == "Concurrent publication conflict"
+            assert type(caught.value.__cause__) is duckdb.TransactionException
+            other.execute("ROLLBACK")
+        assert self.stored_state(run) == "STAGED"
+        assert self.visible() == ((), None)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            duckdb.TransactionException("TransactionContext Error: transaction already active"),
+            duckdb.TransactionException(
+                "TransactionContext Error: unrelated error on conflict_log"
+            ),
+            duckdb.CatalogException("Catalog write-write conflict"),
+        ],
+    )
+    def test_other_commit_errors_propagate(self, error):
+        run = self._stage(10)
+        self.validate(run)
+        with (
+            patch.object(self.publisher._tables, "write_table", side_effect=error),
+            pytest.raises(type(error)) as caught,
+        ):
+            self.publisher.commit_validated(run, self.definition, None)
+        assert caught.value is error
+        assert self.stored_state(run) == "STAGED"
+        assert self.visible() == ((), None)
+
 
 def test_promote_then_query_under_enforce(tmp_path):
     model = {
@@ -403,3 +439,69 @@ def test_registry_contract_ambiguity_and_incident_lifecycle(tmp_path):
         assert closed.root_cause == "recovered"
         assert store.get_incident("i1") == closed
         assert store.list_open_incidents(incident.target_fqn) == []
+
+
+@pytest.mark.parametrize(
+    "target, run_id",
+    [
+        ('main.orders";--', str(uuid4())),
+        ("main.orders", "invalid'uuid"),
+    ],
+)
+def test_invalid_publication_names_preserve_inventory(tmp_path, target, run_id):
+    with session(tmp_path / "warehouse.db") as pub:
+        pub.monitor.write_table("source", "SELECT 1 AS id", "overwrite")
+        inventory = (
+            "SELECT table_catalog, table_schema, table_name FROM information_schema.tables "
+            "ORDER BY 1, 2, 3"
+        )
+        conn = pub.monitor.connection
+        before = conn.execute(inventory).fetchall()
+        with pytest.raises(ValueError):
+            publish_certified(
+                product(),
+                target_fqn=target,
+                run_id=run_id,
+                publisher=pub,
+                monitor=pub.monitor,
+                store=pub.store,
+            )
+        assert conn.execute(inventory).fetchall() == before
+
+
+def test_independent_databases_stage_concurrently(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    inside_stage = Barrier(2)
+
+    def contender(path):
+        with session(path) as pub:
+            source = pub.monitor.execute_sql("SELECT 1 AS id")
+            register = pub._stage_store.register_contract
+
+            def register_together(definition):
+                inside_stage.wait(timeout=10)
+                register(definition)
+
+            with patch.object(pub._stage_store, "register_contract", register_together):
+                run = pub.stage(
+                    source, "main.orders", canonicalize_contract(product()), str(uuid4())
+                )
+            assert pub.store.get_run(run.run_id).state == "STAGED"
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(contender, (tmp_path / "one.db", tmp_path / "two.db")))
+
+
+def test_quarantine_tags_validate_run_and_preserve_version(tmp_path):
+    with session(tmp_path / "warehouse.db") as pub:
+        relation = pub.store.connection.sql("SELECT NULL AS id")
+        predicate = NullCheck(table="main.source", column="id").violation_predicate()
+        tag = pub._tables.tag_row_violations
+        run_id = str(uuid4())
+        version = "1.0'rc1"
+        with pytest.raises(ValueError, match="canonical UUID"):
+            tag(relation, {"NullCheck:0": predicate}, run_id.replace("-", ""), version)
+        tagged = tag(relation, {"NullCheck:0": predicate}, run_id, version)
+        assert tagged.fetchall() == [(None, "NullCheck:0", run_id, version)]
