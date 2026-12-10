@@ -34,7 +34,7 @@ cd /chemin/vers/skifer-duckdb
 python3 -m venv .venv
 .venv/bin/pip install "/chemin/vers/skifer/packaging/skifer-core[dialects]" \
   /chemin/vers/skifer/packaging/skifer "duckdb>=1.5.6,<3" "pytest>=7.0" "ruff>=0.1.0"
-.venv/bin/pip install --no-deps -e ".[semantic,dev]"
+.venv/bin/pip install --no-deps -e ".[semantic,certified,dev]"
 ```
 
 La seconde commande utilise `--no-deps` pour conserver les distributions locales installées par
@@ -98,10 +98,40 @@ with DuckDBConnector() as connector:
   avant exécution. Créer les schémas nécessaires explicitement.
 - `report(parsed)`, `compile(parsed)`, `execute_schema(parsed)` et `publish_schema(...)` délèguent
   à l'orchestration partagée de `skifer.core.pipeline`. Une publication directe refuse un
-  `data_product`, un sink autre que `delta` ou une matérialisation autre que `table` : ces chemins
-  gouvernés passent par `SkiferEngine`. `capability(key)` reste l'accès direct à la matrice. Les
+  `data_product`, un sink autre que `delta` ou une matérialisation autre que `table` : la publication
+  certifiée DuckDB dispose de son entrée gouvernée ci-dessous. `capability(key)` reste l'accès direct à la matrice. Les
   capacités refusées lèvent `SqlCompilationError` et les conditions restent visibles dans le
   rapport, sans devenir une promesse générale de parité.
+
+## Certified publication
+
+Installer `skifer-duckdb[certified]` avec les distributions skifer du plan 49.
+Le publisher travaille sur un fichier DuckDB et une cible dans un schéma existant.
+
+```python
+from contextlib import closing
+from uuid import uuid4
+
+from skifer.observability.certified_publisher import publish_certified
+from skifer_duckdb import DuckDBConnector
+from skifer_duckdb.certified_publication import DuckDBCertifiedPublisher
+
+with DuckDBConnector("warehouse.duckdb") as monitor, closing(DuckDBCertifiedPublisher(monitor)) as pub:
+    result = publish_certified(parsed, target_fqn="main.orders", run_id=str(uuid4()),
+                               publisher=pub, monitor=monitor, store=pub.store)
+```
+
+Le profil `PortablePublicationChecks` évalue `NullCheck` et `VolumeCheck` sur le staging
+du run. Avec `atomic=True`, une connexion dédiée remplace la table et inscrit `PROMOTED`
+dans la même transaction. Avec `concurrent_writers=True`, deux publishers du même processus
+peuvent viser le même prédécesseur sur des connexions indépendantes. Le perdant reçoit
+`ConcurrentPublicationConflict`. Après une panne du processus, un run validé peut reprendre
+par `commit_validated(run, definition, expected_previous)` sur le fichier rouvert.
+
+Le registre doit être un `DuckDBCertificationStore` du même fichier. Une transaction empruntée
+active, un contrôle hors profil, un sink Delta ou une politique gouvernée incompatible entraîne
+un refus avant staging. Le publisher gère `_skifer_staging`, `_skifer_quarantine` et
+`_skifer_certification`. Une quarantaine conserve le snapshot et la dernière cible certifiée.
 
 ## Couche sémantique
 
@@ -175,9 +205,8 @@ la durée de vie.
 ## Périmètre
 
 Aucune logique métier ni dispatch d'opérations par plateforme, aucune méthode
-`filter` / `join` / `with_column`, aucun sandbox, aucune création implicite de schéma.
-Les règles Python, le streaming et le cycle gouverné `PublicationCoordinator`
-(staging, promotion, upsert) restent hors périmètre. Les limites de compilation et la matrice
+`filter` / `join` / `with_column`, aucun sandbox, aucune création implicite de schéma cible.
+Les règles Python, le streaming et les upserts restent hors périmètre. Les limites de compilation et la matrice
 pipeline appartiennent au cœur ; les tests sémantiques ne prétendent pas prouver la parité de
 tout le vocabulaire du résolveur.
 

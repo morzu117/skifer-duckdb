@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 - Plan 46.4 review: single-SELECT publications, exact append schemas by name, case-insensitive catalog with explicit missing-relation errors, caller-owned transactions and borrowed connections.
 
 ### Added
+- Plan 49.11: optional DuckDB certified publication with atomic target and registry promotion, concurrent writer arbitration, crash recovery and quarantine snapshots.
 - Plan 46.4: semantic_engine delegates to the core DuckDB semantic runtime; 23 two-way parity cases replay a frozen Spark DataFrame reference without Spark, plus portable example 26.
 - Reference regeneration script, fixture provenance, installation/usage documentation and temporary source-based core installation in CI pending release 4.2.
 - Plan 46.4: DuckDBConnector implements the core execution, catalog and publication contracts; native relations, transactional writes and core-owned compilation/capabilities.

@@ -2,10 +2,27 @@
 
 from typing import TYPE_CHECKING
 
-from .connector import DuckDBConnector
+from .connector import DuckDBConnector, _parts
 
 if TYPE_CHECKING:
     from skifer.semantic.semantic import SemanticEngine
+
+
+class _CatalogBackend:
+    """Bind the engine's explicit catalog when Skifer delegates FQN resolution."""
+
+    def __init__(self, connector, catalog):
+        if len(_parts(catalog)) != 1:
+            raise ValueError("catalog must be one unquoted identifier")
+        self.connector = connector
+        self.catalog = catalog
+
+    def resolve_fqn(self, name):
+        resolved = self.connector.resolve_fqn(name)
+        return f"{self.catalog}.{resolved}" if len(_parts(resolved)) == 2 else resolved
+
+    def __getattr__(self, name):
+        return getattr(self.connector, name)
 
 
 def semantic_engine(
@@ -35,8 +52,9 @@ def semantic_engine(
             name=exc.name,
         ) from exc
 
+    backend = connector or DuckDBConnector()
     return SemanticEngine.from_backend(
-        connector or DuckDBConnector(),
+        _CatalogBackend(backend, catalog) if catalog is not None else backend,
         models_dir=models_dir,
         dialect="duckdb",
         catalog=catalog,

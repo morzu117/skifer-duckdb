@@ -41,6 +41,8 @@ Changelog = "https://github.com/morzu117/skifer-duckdb/blob/main/CHANGELOG.md"
 semantic = [
     "skifer>=4.2.0,<5",
 ]
+# TODO(plan47-47.14): set the lower bound to the same user-selected release.
+certified = ["skifer>=4.2.0,<5"]
 dev = [
     "pytest>=7.0",
     "ruff>=0.1.0",

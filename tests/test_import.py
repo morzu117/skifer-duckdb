@@ -49,3 +49,27 @@ else:
     raise AssertionError("semantic_engine accepted a missing semantic extra")
 """,
     ], check=True)
+
+
+def test_certified_extra_is_optional_and_names_the_install_command():
+    import subprocess
+    import sys
+
+    subprocess.run([sys.executable, "-c", """
+import sys
+
+class WithoutGovernedWheel:
+    def find_spec(self, fullname, *args):
+        if fullname == "skifer.observability":
+            raise ModuleNotFoundError(name=fullname)
+
+sys.meta_path.insert(0, WithoutGovernedWheel())
+import skifer_duckdb
+from skifer_duckdb import DuckDBConnector
+try:
+    import skifer_duckdb.certified_publication
+except ModuleNotFoundError as exc:
+    assert "pip install 'skifer-duckdb[certified]'" in str(exc), exc
+else:
+    raise AssertionError("Imported certified publication without its extra")
+"""], check=True)
