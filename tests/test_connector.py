@@ -361,11 +361,11 @@ def test_compile_execute_publish_and_core_capabilities(connector):
     assert connector.capability("op:expr").kind == "refused"
     with pytest.raises(KeyError):
         connector.capability("op:unknown")
-    refused = parse_to_ir(parse_schema('''
-        tables: [{name: orders, alias: ord}]
-        select_final: [[country, country, ['expr:upper(country)']]]
-    '''))
-    with pytest.raises(SqlCompilationError, match="op:expr"):
+    refused = parse_to_ir({
+        "tables": [{"name": "orders", "alias": "ord"}],
+        "select_final": [["country", "country", ["expr:upper(country)"]]],
+    })
+    with pytest.raises(SqlCompilationError, match="expr: operation is disabled"):
         connector.compile(refused)
 
 

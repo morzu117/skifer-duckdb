@@ -34,7 +34,7 @@ jobs:
           pip install "skifer-core[dialects] @ git+https://github.com/morzu117/skifer@main#subdirectory=packaging/skifer-core" \
             "skifer @ git+https://github.com/morzu117/skifer@main#subdirectory=packaging/skifer" \
             "duckdb==${{ matrix.duckdb-version }}" "pytest>=7.0" "ruff>=0.1.0"
-          pip install --no-deps -e ".[semantic,dev]"
+          pip install --no-deps -e ".[semantic,certified,dev]"
       - name: Lint
         run: ruff check src/ tests/ scripts/
       - name: Test
