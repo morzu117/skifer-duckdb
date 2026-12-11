@@ -31,9 +31,8 @@ jobs:
         run: |
           # TODO(plan47-47.14): use the user-selected PyPI lower bound once the release
           # containing Plan 47.10-47.12 is published.
-          # TODO(plan49-49.11): back to @main once feat/plan49-m3 is merged
-          pip install "skifer-core[dialects] @ git+https://github.com/morzu117/skifer@feat/plan49-m3#subdirectory=packaging/skifer-core" \
-            "skifer @ git+https://github.com/morzu117/skifer@feat/plan49-m3#subdirectory=packaging/skifer" \
+          pip install "skifer-core[dialects] @ git+https://github.com/morzu117/skifer@main#subdirectory=packaging/skifer-core" \
+            "skifer @ git+https://github.com/morzu117/skifer@main#subdirectory=packaging/skifer" \
             "duckdb==${{ matrix.duckdb-version }}" "pytest>=7.0" "ruff>=0.1.0"
           pip install --no-deps -e ".[semantic,certified,dev]"
       - name: Lint
