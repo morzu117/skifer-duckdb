@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Plan 51.9: `DuckDBCertificationStore.get_certification()` returns the promoted run's `run_id`, so the engine reads that run's checks (period completeness); without it every period was reported incomplete.
+
+### Added
+- Plan 51.15: `DuckDBConnector.engine_version()` returns the DuckDB version bound into an Atlas certificate.
+
 ### Changed
 - Support DuckDB `>=1.5.6,<3` and exercise 1.5.6 and 2.0.1 across the CI Python matrix.
 - Treat `op:round` as conditional: executed parity is retained for DECIMAL, while the two frozen
