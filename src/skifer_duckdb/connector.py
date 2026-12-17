@@ -34,6 +34,10 @@ class DuckDBConnector:
 
     capabilities = ConnectorCapabilities("duckdb", {"overwrite", "append"})
 
+    def engine_version(self) -> str:
+        """Plan 51.15: the execution engine version bound into an Atlas certificate."""
+        return duckdb.__version__
+
     def __init__(self, path=":memory:", *, connection=None, default_schema="main", read_only=False):
         if connection is not None:
             if not isinstance(connection, duckdb.DuckDBPyConnection):

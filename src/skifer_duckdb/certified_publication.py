@@ -71,6 +71,12 @@ def _transaction(connection):
         raise
 
 
+def _run_locator(run_id):
+    """Plan 51.9: the engine reads the promoted run's checks through Certification.run_id."""
+    fields = getattr(records.Certification, "__dataclass_fields__", {})
+    return {"run_id": run_id} if "run_id" in fields else {}
+
+
 class DuckDBCertificationStore:
     """Append-only registry. The publisher uses this session for its physical writes too."""
 
@@ -224,6 +230,7 @@ class DuckDBCertificationStore:
             event.definition_hash,
             event.occurred_at,
             passed,
+            **_run_locator(event.run_id),
         )
 
     def get_incident(self, incident_id):

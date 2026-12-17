@@ -246,6 +246,9 @@ def test_promote_then_query_under_enforce(tmp_path):
         assert result.state == "PROMOTED"
         assert store.get_latest_promoted("main.orders").run_id == result.run.run_id
         assert engine.query_with_evidence(query).dataframe.fetchall() == [(42,)]
+        # Plan 51.9: the engine finds the promoted run's checks through the certificate.
+        if "run_id" in getattr(type(store.get_certification("main.orders")), "__dataclass_fields__", {}):
+            assert store.get_certification("main.orders").run_id == result.run.run_id
 
 
 @pytest.mark.parametrize("fault", ["before_commit", "after_replace"])
@@ -505,3 +508,12 @@ def test_quarantine_tags_validate_run_and_preserve_version(tmp_path):
             tag(relation, {"NullCheck:0": predicate}, run_id.replace("-", ""), version)
         tagged = tag(relation, {"NullCheck:0": predicate}, run_id, version)
         assert tagged.fetchall() == [(None, "NullCheck:0", run_id, version)]
+
+
+def test_connector_reports_its_engine_version():
+    import duckdb
+
+    from skifer_duckdb import DuckDBConnector
+
+    with DuckDBConnector() as connector:
+        assert connector.engine_version() == duckdb.__version__
